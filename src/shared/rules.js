@@ -52,6 +52,19 @@ export const ZONE = {
   ],
 };
 
+// Quick events during a round: announced `warn` seconds ahead, then run for `dur` seconds.
+// tempest = wind + turbulence + lightning bolts aimed near birds; lootrain = a pile of loot drops at one spot.
+export const EVENTS = {
+  first: [35, 55], // seconds into the round before the first event
+  gap: [40, 70], // quiet time between events
+  warn: 6,
+  tempest: { name: 'Badai Hebat', weight: 3, dur: 26, wind: [10, 16], boltEvery: [1.0, 2.2], boltDelay: 1.5, boltRadius: 9, boltDmg: 25 },
+  lootrain: { name: 'Hujan Loot', weight: 1, dur: 8, count: 16, spread: 40 },
+};
+
+// Room chat: at most `burst` lines per `per` seconds, `max` characters each
+export const CHAT = { max: 120, burst: 4, per: 6 };
+
 export const PHASE_TIME = { countdown: 15, quickStart: 4, ended: 12 };
 export const WORLD_LIMIT = 330; // loot and spawn stay inside this square (flight is clamped at 360)
 
@@ -63,6 +76,7 @@ export const KILL_VERBS = {
   minigun: ['menggergaji', 'menghujani', 'mencincang'],
   egg: ['menggoreng', 'membuat dadar', 'meledakkan telur di muka'],
   zone: ['tersambar badai', 'kalah sama badai', 'lupa lari dari badai'],
+  bolt: ['jadi sate petir', 'kesetrum sampai bulunya berdiri', 'dipanggang petir'],
 };
 
 export const TAUNTS = ['KWAAAK!', 'Cuit cuit, sini lawan!', 'Bulu kamu kurang tebal!', 'Ayam goreng siapa ini?', 'Pew pew pew!', 'Aku elang, kamu ayam!'];

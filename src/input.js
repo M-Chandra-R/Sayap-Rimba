@@ -13,6 +13,8 @@ export class Input {
     this.enabled = false;
 
     addEventListener('keydown', (e) => {
+      // typing in a text field (chat) never steers the bird
+      if (e.target instanceof HTMLElement && e.target.matches('input, textarea')) return;
       if (BLOCK.has(e.code) && this.enabled) e.preventDefault();
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
       this.keys.add(e.code);

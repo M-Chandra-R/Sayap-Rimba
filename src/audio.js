@@ -45,6 +45,10 @@ export class AudioEngine {
     this.jetHiss = this.loop(this.filter('bandpass', 900, 0.6), 0);
     this.jetRumble = this.loop(this.filter('lowpass', 180, 0.8), 0);
     this.jetLevel = 0;
+    // storm event: rain hiss + howling gale
+    this.rain = this.loop(this.filter('highpass', 1600, 0.4), 0);
+    this.gale = this.loop(this.filter('bandpass', 280, 1.4), 0);
+    this.storm = 0;
     this.nextChirp = 1;
     this.nextCricket = 0;
     this.dusk = 0;
@@ -75,9 +79,9 @@ export class AudioEngine {
     return { src, filter, gain };
   }
 
-  burst({ type = 'lowpass', freq = 800, q = 1, dur = 0.15, vol = 0.3, pan = 0 }) {
+  burst({ type = 'lowpass', freq = 800, q = 1, dur = 0.15, vol = 0.3, pan = 0, at = 0 }) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
+    const t = this.ctx.currentTime + at;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     const f = this.filter(type, freq, q);
@@ -220,6 +224,28 @@ export class AudioEngine {
     this.jetLevel = level;
   }
 
+  setStorm(level) {
+    this.storm = level;
+  }
+
+  // thunder arrives later the further away the bolt is; close ones crack first
+  thunder(dist, pan = 0) {
+    if (!this.ctx) return;
+    const at = Math.min(2.5, dist / 340);
+    const near = Math.max(0, 1 - dist / 120);
+    const vol = Math.max(0.15, 1 - dist / 600);
+    if (near > 0) this.burst({ type: 'highpass', freq: 1400, q: 0.6, dur: 0.35, vol: 0.8 * near, pan });
+    this.burst({ freq: 180, q: 0.5, dur: 2.8, vol: 0.9 * vol, pan, at });
+    this.tone([70, 32], { dur: 2.2, vol: 0.35 * vol, pan, at });
+  }
+
+  // electric buzz under a bolt that is about to land
+  crackle(vol = 1, pan = 0) {
+    if (!this.ctx || vol < 0.02) return;
+    this.burst({ type: 'bandpass', freq: 3200, q: 2, dur: 0.5, vol: 0.25 * vol, pan });
+    this.tone([1800, 2600, 1200], { dur: 0.4, vol: 0.03 * vol, type: 'square', pan });
+  }
+
   update(dt, { speed, waterDist, dusk, inCanopy }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
@@ -228,6 +254,11 @@ export class AudioEngine {
     const sp = Math.min(1, speed / 45);
     this.wind.gain.gain.setTargetAtTime(0.03 + sp * sp * 0.4, t, 0.2);
     this.wind.filter.frequency.setTargetAtTime(350 + sp * 1400, t, 0.3);
+    const st = this.storm;
+    const howl = 0.6 + 0.4 * Math.sin(t * 0.9) * Math.sin(t * 0.37);
+    this.rain.gain.gain.setTargetAtTime(st * 0.2, t, 0.4);
+    this.gale.gain.gain.setTargetAtTime(st * 0.45 * howl, t, 0.3);
+    this.gale.filter.frequency.setTargetAtTime(220 + howl * 260, t, 0.4);
     this.water.gain.gain.setTargetAtTime(Math.min(0.5, 30 / Math.max(waterDist, 10)) * 0.6, t, 0.3);
     this.insects.gain.gain.setTargetAtTime(0.02 + dusk * 0.02 + (inCanopy ? 0.01 : 0), t, 0.5);
     this.nextChirp -= dt;

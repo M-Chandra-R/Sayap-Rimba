@@ -3,8 +3,10 @@ import { Net } from './net.js';
 import { Arsenal, LootField } from './arsenal.js';
 import { RemoteBird, GUN_MOUNT } from './remote.js';
 import { ParticlePool } from './particles.js';
+import { Weather } from './weather.js';
+import { Chat } from './chat.js';
 import {
-  WEAPONS, WEAPON_IDS, SKILLS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, PHASE_TIME,
+  WEAPONS, WEAPON_IDS, SKILLS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, EVENTS,
 } from './shared/rules.js';
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +38,7 @@ const ZONE_FRAG = /* glsl */ `
  */
 export class Battle {
   constructor(ctx) {
-    Object.assign(this, ctx); // scene, camera, bird, hf, world, fx, audio, hud, input, weaponsScene, birdTemplate
+    Object.assign(this, ctx); // scene, camera, bird, hf, world, fx, audio, hud, input, sky, weaponsScene, birdTemplate
     this.arsenal = new Arsenal(this.scene, this.weaponsScene);
     this.lootField = new LootField(this.scene, this.arsenal);
     this.fire = new ParticlePool(this.scene, 600, { additive: true });
@@ -94,6 +96,15 @@ export class Battle {
     this.scene.add(this.zoneWall);
     this.zoneR = 0;
 
+    this.weather = new Weather(this.scene);
+    this.chat = new Chat({
+      onSend: (text) => this.net?.send({ t: 'chat', text }),
+      onClose: (sent) => {
+        // Enter counts as a user gesture, so the mouse can be grabbed again right away
+        if (sent && this.chatRelock && this.active) this.input.dom.requestPointerLock?.()?.catch?.(() => {});
+      },
+    });
+
     this.dmgNums = [];
     this.feed = [];
     this.bindDom();
@@ -121,6 +132,12 @@ export class Battle {
     this.hitT = 0;
     this.cooldowns = {};
     this.shieldT = 0;
+    this.event = null;
+    this.eventEnds = 0;
+    this.storm = 0;
+    this.stormWind = { dir: 0, speed: 0 };
+    this.nextAmbientBolt = 0;
+    this.weather.clear();
   }
 
   // ---------------------------------------------------------------- DOM / lobby
@@ -130,7 +147,7 @@ export class Battle {
       zone: $('br-zone'), hp: $('br-hp-fill'), hpText: $('br-hp-text'), armor: $('br-armor-fill'), armorText: $('br-armor-text'),
       fuel: $('br-fuel-fill'), wname: $('br-wname'), ammo: $('br-ammo'), slots: $('br-slots'), skills: $('br-skills'),
       center: $('br-center'), hit: $('hitmarker'), hurt: $('br-hurt'), storm: $('br-storm'), death: $('br-death'),
-      score: $('scoreboard'), end: $('br-end'), cross: $('crosshair'), kills: $('br-kills'),
+      score: $('scoreboard'), end: $('br-end'), cross: $('crosshair'), kills: $('br-kills'), event: $('br-event'),
     };
     $('mp-login-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -147,6 +164,13 @@ export class Battle {
     $('room-list').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-room]');
       if (b) this.net?.send({ t: 'join', id: b.dataset.room });
+    });
+    // T opens the chat on the keydown itself, so fast typing right after it lands in the box
+    addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyT' || e.repeat || !this.active || this.paused || this.chat.open) return;
+      if (e.target instanceof HTMLElement && e.target.matches('input, textarea')) return;
+      e.preventDefault();
+      this.openChat();
     });
   }
 
@@ -258,7 +282,14 @@ export class Battle {
       const pos = this.posOf(m.id);
       if (pos) this.fx.sparkle.spawn(pos, new THREE.Vector3(0, 1, 0), { life: 0.4, size: 2.5, color: [0.4, 1, 1], alpha: 0.8 });
     });
-    net.on('loot', (m) => m.add.forEach((p) => this.lootField.add(p)));
+    net.on('loot', (m) => {
+      m.add.forEach((p) => this.lootField.add(p));
+      if (m.rain) this.lootRain(m.add);
+    });
+    net.on('chat', (m) => this.onChat(m));
+    net.on('event', (m) => this.onEvent(m.ev));
+    net.on('bolt', (m) => this.onBolt(m));
+    net.on('strike', (m) => this.onStrike(m));
     net.on('taken', (m) => this.onTaken(m));
     net.on('taunt', (m) => {
       if (m.id === this.me) {
@@ -298,11 +329,16 @@ export class Battle {
     this.active = true;
     this.feed = [];
     this.dom.feed.innerHTML = '';
+    this.chat.clear();
+    // a text field left focused on the lobby screen would swallow the controls
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.setupLocalBird(true);
     this.onEnter?.();
     this.dom.room.textContent = m.room.name;
     if (!this.alive) this.startSpectating(null, 'Ronde sedang berjalan. Kamu menonton sampai ronde berikutnya.');
     this.hud.toast(`Masuk ke ${m.room.name}`, 2);
+    this.chat.system(`Selamat datang di ${m.room.name}. Tekan T untuk chat.`);
+    if (m.event) this.onEvent(m.event);
   }
 
   leaveRoom() {
@@ -323,6 +359,12 @@ export class Battle {
     this.dom.death.classList.add('hidden');
     this.dom.end.classList.add('hidden');
     this.dom.score.classList.add('hidden');
+    this.chat.clear();
+    this.event = null;
+    this.storm = 0;
+    this.weather.clear();
+    this.sky.setStorm(0);
+    this.audio.setStorm(0);
     this.setupLocalBird(false);
   }
 
@@ -339,6 +381,8 @@ export class Battle {
     b.tpLook = on ? 14 : 2.5;
     b.infinite = on;
     b.zoom = false;
+    b.wind.set(0, 0, 0);
+    b.turbulence = 0;
     b.model.visible = true;
     if (this.bodyMat) this.bodyMat.color.copy(on && this.myColor != null ? new THREE.Color(this.myColor) : this.bodyColor);
     for (const w of WEAPON_IDS) {
@@ -553,6 +597,138 @@ export class Battle {
     }
   }
 
+  // ---------------------------------------------------------------- chat
+  onChat(m) {
+    const mine = m.id === this.me;
+    this.chat.add({ name: m.name, color: m.color, text: m.text, mine });
+    const r = this.remotes.get(m.id);
+    if (r) {
+      // speech bubble over the bird, trimmed to fit the name tag
+      r.taunt(m.text.length > 30 ? `${m.text.slice(0, 29)}…` : m.text);
+      r.tauntT = 4;
+    }
+    if (!mine && this.audio.ctx) this.audio.tone([1400, 1700], { dur: 0.06, vol: 0.03, type: 'triangle' });
+  }
+
+  openChat() {
+    this.chatRelock = this.input.locked;
+    this.chat.show();
+    // the pointer is released so the cursor can reach the text box; main.js skips the pause for this
+    this.input.releaseLock();
+  }
+
+  // ---------------------------------------------------------------- quick events
+  onEvent(ev) {
+    const prev = this.event;
+    this.event = ev;
+    if (!ev) {
+      if (prev?.kind === 'tempest') {
+        this.flashCenter('Badai reda. Langit kembali tenang', 2.5);
+        this.chat.system('Badai Hebat sudah reda.');
+      }
+      return;
+    }
+    this.eventEnds = performance.now() + ev.left * 1000;
+    if (ev.kind === 'tempest') {
+      this.stormWind = { dir: ev.dir, speed: ev.wind };
+      if (ev.state === 'warn') {
+        this.flashCenter(`AWAS! BADAI HEBAT dalam ${Math.ceil(ev.left)} detik`, 3);
+        this.chat.system('Badai Hebat mendekat: angin kencang, turbulensi, dan petir. Terbang rendah atau berlindung di kanopi!');
+        this.audio.thunder(500, 0);
+      } else {
+        this.flashCenter('BADAI HEBAT! Pegang senjatamu erat-erat', 2.5);
+      }
+    } else if (ev.kind === 'lootrain') {
+      if (ev.state === 'warn') {
+        this.flashCenter(`HUJAN LOOT dalam ${Math.ceil(ev.left)} detik! Cek tanda emas di peta`, 3);
+        this.chat.system('Hujan Loot! Peti-peti akan jatuh di titik emas pada peta mini.');
+      } else this.flashCenter('Loot berjatuhan dari langit!', 2);
+    }
+  }
+
+  onBolt(m) {
+    const p = new THREE.Vector3(...m.p);
+    this.weather.warn(m.id, p, EVENTS.tempest.boltRadius, m.delay);
+    const [vol, pan] = this.spatial(p, 160);
+    this.audio.crackle(vol, pan);
+  }
+
+  onStrike(m) {
+    const p = new THREE.Vector3(...m.p);
+    this.weather.strike(m.id, p);
+    this.lightning(p, true);
+  }
+
+  // flash, thunder, sparks; `hit` bolts also scorch the ground and shove nearby birds
+  lightning(p, hit) {
+    const d = this.camera.position.distanceTo(p);
+    this.sky.setStorm(this.storm, Math.max(0.35, 1 - d / 500));
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    this.audio.thunder(d, THREE.MathUtils.clamp(right.dot(p.clone().sub(this.camera.position).normalize()), -1, 1) * 0.8);
+    if (!hit) return;
+    this.arsenal.blast(p, 7);
+    for (let i = 0; i < 30; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize().multiplyScalar(6 + Math.random() * 10);
+      this.fire.spawn(p, v, { life: 0.3 + Math.random() * 0.3, size: 0.5 + Math.random() * 0.6, color: [0.7, 0.8, 1], alpha: 1, drag: 3 });
+    }
+    for (let i = 0; i < 8; i++) {
+      this.smoke.spawn(p, new THREE.Vector3((Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3),
+        { life: 2, size: 3 + Math.random() * 2, color: [0.2, 0.2, 0.22], alpha: 0.5, drag: 1.2 });
+    }
+    if (this.alive) {
+      const b = this.bird;
+      const hd = Math.hypot(b.pos.x - p.x, b.pos.z - p.z);
+      if (hd < EVENTS.tempest.boltRadius * 1.8) {
+        b.knock(new THREE.Vector3(b.pos.x - p.x, 0, b.pos.z - p.z).normalize().multiplyScalar(14).add(new THREE.Vector3(0, 6, 0)));
+      } else if (d < 90) b.shake = Math.min(1, b.shake + (1 - d / 90) * 0.5);
+    }
+  }
+
+  lootRain(items) {
+    for (const it of items) {
+      const p = new THREE.Vector3(it.x, it.y, it.z);
+      for (let i = 0; i < 6; i++) {
+        const from = p.clone().add(new THREE.Vector3(0, 30 + i * 4, 0));
+        this.fx.sparkle.spawn(from, new THREE.Vector3(0, -32, 0), { life: 0.9 + i * 0.12, size: 0.9, color: [1, 0.82, 0.3], alpha: 1 });
+      }
+    }
+    const c = items[0];
+    if (c && this.spatial(new THREE.Vector3(c.x, c.y, c.z), 400)[0] > 0.05) this.audio.chime(20);
+  }
+
+  // storm strength ramps in and out; wind swings around its base direction and gusts
+  updateWeather(dt) {
+    const ev = this.event;
+    const target = ev?.kind === 'tempest' && this.phase === 'playing' ? (ev.state === 'on' ? 1 : 0.3) : 0;
+    this.storm += (target - this.storm) * Math.min(1, dt * (target > this.storm ? 0.5 : 0.35));
+    if (target === 0 && this.storm < 0.01) this.storm = 0;
+    const s = this.storm;
+    const t = performance.now() / 1000;
+    const gust = THREE.MathUtils.clamp(0.7 + 0.3 * Math.sin(t * 1.3) * Math.sin(t * 0.41 + 1) + 0.25 * Math.sin(t * 3.1), 0.3, 1.3);
+    const dir = this.stormWind.dir + Math.sin(t * 0.21) * 0.5 + Math.sin(t * 0.67) * 0.2;
+    const speed = this.stormWind.speed * s * gust;
+    const b = this.bird;
+    b.wind.set(Math.sin(dir) * speed, 0, Math.cos(dir) * speed);
+    b.turbulence = this.alive ? s * gust : 0;
+    // distant lightning for mood (no damage)
+    if (s > 0.6) {
+      this.nextAmbientBolt -= dt;
+      if (this.nextAmbientBolt <= 0) {
+        this.nextAmbientBolt = 2 + Math.random() * 5;
+        const a = Math.random() * Math.PI * 2;
+        const r = 160 + Math.random() * 260;
+        const x = this.camera.position.x + Math.cos(a) * r;
+        const z = this.camera.position.z + Math.sin(a) * r;
+        const p = new THREE.Vector3(x, Math.max(this.hf.get(x, z), this.world.waterLevel), z);
+        this.weather.bolt(p, 0.6);
+        this.lightning(p, false);
+      }
+    }
+    this.weather.update(dt, this.camera, s, b.wind);
+    this.sky.setStorm(s);
+    this.audio.setStorm(s);
+  }
+
   // ---------------------------------------------------------------- helpers
   posOf(id) {
     if (id === this.me) return this.bird.pos;
@@ -669,12 +845,18 @@ export class Battle {
   // ---------------------------------------------------------------- per-frame (battle)
   update(dt, input, { paused = false } = {}) {
     const b = this.bird;
+    this.paused = paused;
+    // while typing the bird glides on its own, like when paused
+    const idle = paused || this.chat.open;
+    input = idle ? DUMMY_INPUT : input;
     if (this.alive) {
-      b.update(dt, paused ? DUMMY_INPUT : input);
-      if (!paused) this.handleCombatInput(dt, input);
+      b.update(dt, input);
+      if (!idle) this.handleCombatInput(dt, input);
     } else {
-      this.updateSpectator(dt, input, paused);
+      this.updateSpectator(dt, input, idle);
     }
+    this.updateWeather(dt);
+    this.chat.update();
     const now = performance.now();
     const serverNow = this.net?.serverNow() ?? now;
     for (const r of this.remotes.values()) r.update(dt, serverNow);
@@ -704,7 +886,7 @@ export class Battle {
     if (this.alive && !paused) this.autoPickup(now);
     this.updateZone(dt);
     this.sendState(dt);
-    this.updateHud(dt, input, paused);
+    this.updateHud(dt, input, idle);
   }
 
   handleCombatInput(dt, input) {
@@ -921,6 +1103,13 @@ export class Battle {
       d.zone.textContent = z[8] >= ZONE.stages.length ? 'Badai menutup semuanya!' : z[7] ? `Badai menyusut! ${fmtTime(z[6])}` : `Badai menyusut dalam ${fmtTime(z[6])} · fase ${stage + 1}`;
       d.zone.classList.toggle('alert', !!z[7] || this.outside);
     } else d.zone.textContent = '';
+    const ev = this.event;
+    if (ev && this.phase === 'playing') {
+      const left = Math.max(0, (this.eventEnds - performance.now()) / 1000);
+      const name = EVENTS[ev.kind].name;
+      d.event.textContent = ev.state === 'warn' ? `${name} datang dalam ${Math.ceil(left)} dtk` : `${name} · ${fmtTime(left)}`;
+      d.event.dataset.kind = ev.kind;
+    } else d.event.textContent = '';
 
     // kill feed fades out
     let changed = false;
@@ -981,6 +1170,28 @@ export class Battle {
       g.arc(nx, ny, z[5] * ppm, 0, Math.PI * 2);
       g.stroke();
       g.setLineDash([]);
+    }
+    const ev = this.event;
+    if (ev?.kind === 'lootrain' && this.phase === 'playing') {
+      // pulsing gold ring where the loot falls
+      const [x, y] = toMap({ x: ev.x, z: ev.z });
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
+      g.strokeStyle = `rgba(255, 205, 60, ${0.6 + 0.4 * pulse})`;
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.arc(x, y, Math.max(5, EVENTS.lootrain.spread * ppm) + pulse * 3, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = '#ffd23f';
+      g.beginPath();
+      g.arc(x, y, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (const w of this.weather.warnings.values()) {
+      const [x, y] = toMap(w.p);
+      g.fillStyle = 'rgba(160, 200, 255, 0.9)';
+      g.beginPath();
+      g.arc(x, y, Math.max(3, EVENTS.tempest.boltRadius * ppm), 0, Math.PI * 2);
+      g.fill();
     }
     for (const r of this.remotes.values()) {
       if (!r.alive || !(r.flags & FLAG.firing)) continue;

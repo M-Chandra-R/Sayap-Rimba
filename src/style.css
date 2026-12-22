@@ -121,6 +121,23 @@ body:not(.br) .br-only, body.br .solo-only { display: none; }
 #br-zone { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 600; color: #d9b8ff; }
 #br-zone.alert { color: #ff7ad1; animation: blink 0.8s infinite alternate; }
 @keyframes blink { to { opacity: 0.45; } }
+#br-event { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; letter-spacing: 0.3px; }
+#br-event[data-kind="tempest"] { color: #9fc4ff; animation: blink 0.6s infinite alternate; }
+#br-event[data-kind="lootrain"] { color: #ffd23f; }
+
+/* chat: log fades out on its own, everything shows while typing */
+#br-chat { position: absolute; left: 16px; bottom: 132px; width: min(400px, 60vw); font-size: 13.5px; }
+#br-chat-log { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow: hidden; }
+#br-chat .line { align-self: flex-start; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.35);
+  overflow-wrap: anywhere; transition: opacity 0.6s; }
+#br-chat .line.old { opacity: 0; }
+#br-chat .line.system { color: #ffe9a8; font-style: italic; }
+#br-chat .line.mine { background: rgba(60, 110, 40, 0.5); }
+#br-chat.open { pointer-events: auto; }
+#br-chat.open #br-chat-log { overflow-y: auto; background: rgba(0, 0, 0, 0.3); border-radius: 8px; padding: 4px; }
+#br-chat.open .line.old { opacity: 1; }
+#br-chat-form { margin-top: 6px; }
+#br-chat-input { padding: 7px 10px; font-size: 14px; background: rgba(0, 0, 0, 0.6); border-color: var(--accent); }
 #br-feed { position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 13.5px; }
 #br-feed div { background: rgba(0, 0, 0, 0.4); padding: 3px 10px; border-radius: 6px; }
 #br-feed div.mine { background: rgba(255, 140, 40, 0.45); }

@@ -16,6 +16,8 @@ export const TIMES = [
 ];
 
 const lerpArr = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const STORM_FOG = new THREE.Color(0.11, 0.12, 0.15);
+const FLASH_FOG = new THREE.Color(0.75, 0.8, 0.95);
 
 export class SkySystem {
   constructor(renderer, scene, quality) {
@@ -78,8 +80,41 @@ export class SkySystem {
     this.t = 1;
     this.envTimer = 0;
     this.state = { ...TIMES[1] };
+    this.storm = 0; // 0..1 heavy-weather darkening
+    this.flash = 0; // lightning flash, decays fast
+    this.stormApplied = false;
     this.apply(TIMES[1]);
     this.rebuildEnv();
+  }
+
+  setStorm(level, flash = 0) {
+    this.storm = level;
+    this.flash = Math.max(this.flash, flash);
+  }
+
+  // dark, foggy, overcast on top of the current time of day (the env map is left alone)
+  applyStorm(dt) {
+    this.flash = Math.max(0, this.flash - dt * 5);
+    const w = this.storm;
+    const f = this.flash;
+    if (w <= 0 && f <= 0) {
+      if (this.stormApplied) this.apply(this.state);
+      this.stormApplied = false;
+      return;
+    }
+    this.stormApplied = true;
+    const p = this.state;
+    this.sun.intensity = p.sunI * (1 - 0.85 * w) + f * 4;
+    this.hemi.intensity = p.hemiI * (1 - 0.35 * w) + f * 1.2;
+    this.fogColor.setRGB(...p.fog).lerp(STORM_FOG, w * 0.85);
+    if (f > 0) this.fogColor.lerp(FLASH_FOG, f * 0.6);
+    this.scene.fog.color.copy(this.fogColor);
+    this.scene.fog.density = p.fogD * (1 + 2.2 * w);
+    this.renderer.toneMappingExposure = p.exposure * (1 - 0.3 * w) + f * 0.4;
+    this.scene.environmentIntensity = p.env * (1 - 0.5 * w);
+    const u = this.sky.material.uniforms;
+    u.uSkyGain.value = (p.skyGain ?? 1) * (1 - 0.85 * w) + f * 0.9;
+    u.cloudCoverage.value = p.clouds + (0.95 - p.clouds) * w;
   }
 
   get name() {
@@ -161,6 +196,7 @@ export class SkySystem {
         this.rebuildEnv();
       }
     }
+    this.applyStorm(dt);
     this.sky.material.uniforms.time.value += dt;
     // shadow frustum follows the player, snapped to texels to avoid shimmering
     const texel = (this.shadowExtent * 2) / this.sun.shadow.mapSize.x;

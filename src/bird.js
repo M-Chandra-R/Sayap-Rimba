@@ -50,6 +50,10 @@ export class Bird {
     this.quat = new THREE.Quaternion();
     this.camPos = new THREE.Vector3();
     this.push = new THREE.Vector3(); // knockback from explosions, decays quickly
+    // storm weather set from outside (battle events); zero in the solo modes
+    this.wind = new THREE.Vector3();
+    this.turbulence = 0;
+    this.turbT = Math.random() * 100;
     this.shake = 0;
     this.cameraMode = 'first';
     this.speedMul = 1;
@@ -167,6 +171,7 @@ export class Bird {
     this.pitch = clamp(this.pitch, -1.35, 1.05);
     const bank = clamp(this.yawRate * 0.5 + (mouseYaw / Math.max(dt, 1e-3)) * 0.3, -0.95, 0.95);
     this.roll = damp(this.roll, bank, 4, dt);
+    const shelter = this.turbulence > 0 ? this.buffet(dt) : 0;
 
     // effort + stamina
     const canFlap = this.infinite || this.stamina > 0.5;
@@ -200,6 +205,7 @@ export class Bird {
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
     this.vel.y += this.vy;
     this.vel.add(this.push);
+    if (shelter > 0) this.vel.addScaledVector(this.wind, shelter);
     this.push.multiplyScalar(Math.exp(-2.5 * dt));
     this.pos.addScaledVector(this.vel, dt);
 
@@ -263,6 +269,29 @@ export class Bird {
         this.audio?.rustle(Math.min(1, this.speed / 20));
       }
     }
+  }
+
+  // Storm buffeting: layered sine "noise" nudges heading, pitch and roll, plus random hard jolts.
+  // Weaker close to the ground and inside the canopy. Returns how much wind reaches the bird.
+  buffet(dt) {
+    const t = (this.turbT += dt);
+    const exposure = (0.35 + 0.65 * smoothstep(4, 45, this.altitude)) * (this.inCanopy ? 0.35 : 1);
+    const s = this.turbulence * exposure;
+    const n = (a, b, c) => Math.sin(t * a + c) * 0.6 + Math.sin(t * b + c * 2.3) * 0.4;
+    this.yaw += n(1.7, 4.3, 0.4) * 0.85 * s * dt;
+    this.pitch += n(2.1, 5.3, 1.9) * 0.95 * s * dt;
+    this.roll += n(2.9, 6.7, 3.1) * 2.2 * s * dt;
+    this.vy += n(1.3, 3.7, 2.2) * 12 * s * dt;
+    if (Math.random() < dt * 1.2 * s) {
+      // a gust slams into the bird
+      this.vy += (Math.random() - 0.4) * 16 * s;
+      this.yaw += (Math.random() - 0.5) * 0.35 * s;
+      this.roll += (Math.random() - 0.5) * 1.4 * s;
+      this.speed *= 1 - 0.18 * s * Math.random();
+      this.shake = Math.min(1, this.shake + 0.4 * s);
+      this.audio?.thud(0.25 * s);
+    }
+    return exposure;
   }
 
   land() {

@@ -1,6 +1,6 @@
 import {
   WEAPONS, WEAPON_IDS, MAX, START, ARMOR_ABSORB, SKILLS, LOOT, PICKUP_RADIUS, ZONE, PHASE_TIME, WORLD_LIMIT,
-  HIT_RADIUS, MIN_PLAYERS_AUTO, MAX_PLAYERS, KILL_VERBS, TAUNTS, PLAYER_COLORS, FLAG, clampNum,
+  HIT_RADIUS, MIN_PLAYERS_AUTO, MAX_PLAYERS, KILL_VERBS, TAUNTS, PLAYER_COLORS, FLAG, EVENTS, CHAT, clampNum,
 } from '../src/shared/rules.js';
 
 const now = () => performance.now();
@@ -10,6 +10,9 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const vec = (a) => (Array.isArray(a) && a.length === 3 && a.every(finite) ? { x: a[0], y: a[1], z: a[2] } : null);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const r2 = (v) => Math.round(v * 100) / 100;
+// testing knobs: EVENT_DELAY=5 starts quick events every 5 s, EVENT_KIND=tempest|lootrain forces one kind
+const EVENT_DELAY = Number(process.env.EVENT_DELAY) || 0;
+const EVENT_KIND = EVENTS[process.env.EVENT_KIND] ? process.env.EVENT_KIND : null;
 
 /**
  * One battle royale match ("server" in the in-game list). The server owns health, inventory,
@@ -34,6 +37,9 @@ export class Room {
     this.nextId = 1;
     this.zoneTick = 0;
     this.roundStartCount = 0;
+    this.event = null;
+    this.nextEvent = 0;
+    this.bolts = [];
     this.spawnLoot();
   }
 
@@ -56,6 +62,9 @@ export class Room {
     c.colorIdx = PLAYER_COLORS.findIndex((_, i) => !used.has(i));
     c.room = this;
     c.p = { x: 0, y: 60, z: 0 };
+    c.v = { x: 0, y: 0, z: 0 };
+    c.lastState = 0;
+    c.chatTimes = [];
     c.yaw = c.pitch = c.roll = 0;
     c.flags = 0;
     c.wIdx = 0;
@@ -72,6 +81,7 @@ export class Room {
       phase: this.phase, left: this.phaseLeft(),
       players: [...this.players.values()].map((p) => this.pubInfo(p)),
       pickups: [...this.pickups.values()],
+      event: this.eventInfo(),
     });
     this.broadcast({ t: 'pjoin', ...this.pubInfo(c) }, c);
     this.sendInv(c);
@@ -133,6 +143,7 @@ export class Room {
       case 'pickup': return this.onPickup(c, m);
       case 'weapon': if (c.weapons.has(m.w)) c.wIdx = WEAPON_IDS.indexOf(m.w); return;
       case 'taunt': return this.broadcast({ t: 'taunt', id: c.id, text: pick(TAUNTS) });
+      case 'chat': return this.onChat(c, m);
       case 'start':
         if (c.id === this.hostId && (this.phase === 'waiting' || this.phase === 'countdown')) {
           this.forced = true;
@@ -147,7 +158,16 @@ export class Room {
     const p = vec(m.p);
     if (!p) return;
     const lim = this.hf.half;
-    c.p = { x: clampNum(p.x, -lim, lim), y: clampNum(p.y, -20, 400), z: clampNum(p.z, -lim, lim) };
+    const np = { x: clampNum(p.x, -lim, lim), y: clampNum(p.y, -20, 400), z: clampNum(p.z, -lim, lim) };
+    // rough velocity, used to lead lightning bolts; teleports (respawns) are ignored
+    const t = now();
+    const sdt = (t - c.lastState) / 1000;
+    if (sdt > 0.02 && sdt < 0.5) {
+      const v = { x: (np.x - c.p.x) / sdt, y: (np.y - c.p.y) / sdt, z: (np.z - c.p.z) / sdt };
+      if (Math.hypot(v.x, v.y, v.z) < 120) c.v = v;
+    }
+    c.lastState = t;
+    c.p = np;
     c.yaw = finite(m.y) ? m.y : 0;
     c.pitch = finite(m.pi) ? m.pi : 0;
     c.roll = finite(m.r) ? m.r : 0;
@@ -212,6 +232,21 @@ export class Room {
       if (y < Math.max(this.hf.get(x, z), this.world.waterLevel - 0.3)) return s;
     }
     return Infinity;
+  }
+
+  onChat(c, m) {
+    // one line of plain text: no control/bidi characters, collapsed whitespace
+    const text = String(m.text ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '')
+      .replace(/\s+/g, ' ').trim().slice(0, CHAT.max);
+    if (!text) return;
+    const t = now();
+    c.chatTimes = c.chatTimes.filter((x) => t - x < CHAT.per * 1000);
+    if (c.chatTimes.length >= CHAT.burst) {
+      c.send({ t: 'error', msg: 'Pelan-pelan, paruhmu kepanasan. Tunggu sebentar.' });
+      return;
+    }
+    c.chatTimes.push(t);
+    this.broadcast({ t: 'chat', id: c.id, name: c.name, color: PLAYER_COLORS[c.colorIdx] ?? 0xffffff, text });
   }
 
   onSkill(c, m) {
@@ -282,11 +317,12 @@ export class Room {
     victim.hp = 0;
     victim.deaths += 1;
     if (killer && killer !== victim) killer.kills += 1;
-    const verbs = KILL_VERBS[cause] ?? KILL_VERBS.blaster;
     const self = !killer || killer === victim;
+    // no killer = the weather did it (storm circle, lightning)
+    const verb = !killer ? pick(KILL_VERBS[cause] ?? KILL_VERBS.zone)
+      : self ? 'meledakkan dirinya sendiri' : pick(KILL_VERBS[cause] ?? KILL_VERBS.blaster);
     this.broadcast({
-      t: 'kill', k: self ? 0 : killer.id, kn: self ? '' : killer.name, v: victim.id, vn: victim.name, cause,
-      verb: cause === 'zone' ? pick(KILL_VERBS.zone) : self ? 'meledakkan dirinya sendiri' : pick(verbs),
+      t: 'kill', k: self ? 0 : killer.id, kn: self ? '' : killer.name, v: victim.id, vn: victim.name, cause, verb,
       p: [victim.p.x, victim.p.y, victim.p.z], alive: this.aliveCount(),
     });
     this.sendInv(victim);
@@ -355,6 +391,9 @@ export class Room {
     this.zone = this.makeZone();
     this.spawnLoot();
     this.eggs = [];
+    this.event = null;
+    this.bolts = [];
+    this.scheduleEvent(true);
     this.roundStartCount = this.players.size;
     for (const p of this.players.values()) {
       p.alive = true;
@@ -428,6 +467,118 @@ export class Room {
     return [r2(z.cx), r2(z.cz), r2(z.r), r2(to.cx), r2(to.cz), r2(to.r), Math.ceil(left), z.state === 'shrink' ? 1 : 0, z.stage];
   }
 
+  // ---------------------------------------------------------------- quick events
+  scheduleEvent(first) {
+    const [a, b] = first ? EVENTS.first : EVENTS.gap;
+    this.nextEvent = now() + (EVENT_DELAY || rand(a, b)) * 1000;
+  }
+
+  pickEventKind() {
+    if (EVENT_KIND) return EVENT_KIND;
+    const kinds = ['tempest', 'lootrain'];
+    let r = Math.random() * kinds.reduce((s, k) => s + EVENTS[k].weight, 0);
+    return kinds.find((k) => (r -= EVENTS[k].weight) < 0) ?? kinds[0];
+  }
+
+  startEvent(kind) {
+    const def = EVENTS[kind];
+    const ev = { kind, state: 'warn', at: now() + EVENTS.warn * 1000 };
+    if (kind === 'tempest') {
+      ev.dir = rand(0, Math.PI * 2);
+      ev.wind = rand(def.wind[0], def.wind[1]);
+      ev.nextBolt = 0;
+    } else {
+      // somewhere inside the safe circle so it is worth racing to
+      const z = this.zone ?? { cx: 0, cz: 0, r: WORLD_LIMIT };
+      const a = rand(0, Math.PI * 2);
+      const r = Math.sqrt(Math.random()) * Math.min(z.r, WORLD_LIMIT) * 0.6;
+      ev.x = clampNum(z.cx + Math.cos(a) * r, -WORLD_LIMIT, WORLD_LIMIT);
+      ev.z = clampNum(z.cz + Math.sin(a) * r, -WORLD_LIMIT, WORLD_LIMIT);
+    }
+    this.event = ev;
+    this.broadcast({ t: 'event', ev: this.eventInfo() });
+  }
+
+  stopEvent(reschedule = true) {
+    if (!this.event) return;
+    this.event = null;
+    this.bolts = [];
+    this.broadcast({ t: 'event', ev: null });
+    if (reschedule) this.scheduleEvent(false);
+  }
+
+  eventInfo() {
+    const ev = this.event;
+    if (!ev) return null;
+    const info = { kind: ev.kind, state: ev.state, left: r2(Math.max(0, (ev.at - now()) / 1000)) };
+    if (ev.kind === 'tempest') Object.assign(info, { dir: r2(ev.dir), wind: r2(ev.wind) });
+    else Object.assign(info, { x: r2(ev.x), z: r2(ev.z) });
+    return info;
+  }
+
+  updateEvent() {
+    const t = now();
+    const ev = this.event;
+    if (!ev) {
+      if (this.nextEvent && t >= this.nextEvent) this.startEvent(this.pickEventKind());
+      return;
+    }
+    if (ev.state === 'warn') {
+      if (t < ev.at) return;
+      ev.state = 'on';
+      ev.at = t + EVENTS[ev.kind].dur * 1000;
+      this.broadcast({ t: 'event', ev: this.eventInfo() });
+      if (ev.kind === 'lootrain') this.dropLoot(ev);
+      return;
+    }
+    if (ev.kind === 'tempest') this.updateBolts(ev, t);
+    if (t >= ev.at) this.stopEvent();
+  }
+
+  // lightning: aimed at where a bird is heading, struck after a visible warning
+  updateBolts(ev, t) {
+    const def = EVENTS.tempest;
+    if (t >= ev.nextBolt) {
+      ev.nextBolt = t + rand(def.boltEvery[0], def.boltEvery[1]) * 1000;
+      const alive = [...this.players.values()].filter((p) => p.alive);
+      if (alive.length) {
+        const p = pick(alive);
+        const lead = def.boltDelay * rand(0.4, 1);
+        const a = rand(0, Math.PI * 2);
+        const off = rand(0, 14);
+        const x = clampNum(p.p.x + p.v.x * lead + Math.cos(a) * off, -WORLD_LIMIT, WORLD_LIMIT);
+        const z = clampNum(p.p.z + p.v.z * lead + Math.sin(a) * off, -WORLD_LIMIT, WORLD_LIMIT);
+        const b = { id: this.nextId++, x, z, y: this.groundAt(x, z), at: t + def.boltDelay * 1000 };
+        this.bolts.push(b);
+        this.broadcast({ t: 'bolt', id: b.id, p: [r2(x), r2(b.y), r2(z)], delay: def.boltDelay });
+      }
+    }
+    this.bolts = this.bolts.filter((b) => {
+      if (t < b.at) return true;
+      this.broadcast({ t: 'strike', id: b.id, p: [r2(b.x), r2(b.y), r2(b.z)] });
+      for (const p of this.players.values()) {
+        if (!p.alive) continue;
+        const d = Math.hypot(p.p.x - b.x, p.p.z - b.z);
+        if (d < def.boltRadius) this.damage(p, def.boltDmg * (1 - 0.5 * (d / def.boltRadius)), null, 'bolt');
+      }
+      return false;
+    });
+  }
+
+  dropLoot(ev) {
+    const def = EVENTS.lootrain;
+    const types = Object.keys(LOOT);
+    const added = [];
+    for (let i = 0; i < def.count; i++) {
+      const a = rand(0, Math.PI * 2);
+      const r = Math.sqrt(Math.random()) * def.spread;
+      const x = clampNum(ev.x + Math.cos(a) * r, -WORLD_LIMIT, WORLD_LIMIT);
+      const z = clampNum(ev.z + Math.sin(a) * r, -WORLD_LIMIT, WORLD_LIMIT);
+      added.push(this.addPickup(pick(types), x, this.groundAt(x, z) + rand(1.4, 18), z));
+    }
+    this.broadcast({ t: 'loot', add: added, rain: true });
+  }
+
   checkEnd() {
     if (this.phase !== 'playing') return;
     const alive = [...this.players.values()].filter((p) => p.alive);
@@ -445,6 +596,8 @@ export class Room {
       this.board.record(p.name, { kills: p.kills, damage: p.damage, deaths: p.deaths, win: counted && p === winner });
     }
     this.zone = null;
+    this.stopEvent(false);
+    this.nextEvent = 0;
     this.setPhase('ended', PHASE_TIME.ended, { winner: winner ? { id: winner.id, name: winner.name } : null, results, board: this.board.top(10) });
   }
 
@@ -475,6 +628,7 @@ export class Room {
         break;
       case 'playing':
         this.updateZone(dt);
+        if (this.phase === 'playing') this.updateEvent();
         break;
       case 'ended':
         if (t >= this.phaseEnds) this.backToWaiting();

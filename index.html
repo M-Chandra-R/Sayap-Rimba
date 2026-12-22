@@ -78,6 +78,7 @@
           <span class="keys"><kbd>E</kbd></span><span>Perisai gelembung</span>
           <span class="keys"><kbd>R</kbd></span><span>Makan cacing sehat (isi darah)</span>
           <span class="keys"><kbd>G</kbd></span><span>Ejek lawan (KWAAK!)</span>
+          <span class="keys"><kbd>T</kbd></span><span>Chat (Enter kirim, Esc batal)</span>
           <span class="keys"><kbd>Tab</kbd></span><span>Papan skor</span>
           <span class="keys"><kbd>Enter</kbd></span><span>Host: mulai ronde sekarang</span>
         </div>
@@ -157,7 +158,7 @@
     <div id="hint">Tekan <kbd>H</kbd> untuk bantuan · <kbd>Esc</kbd> jeda</div>
     <div id="help" class="hidden">
       <b>W</b> kepak · <b>S</b> rem · <b>A/D</b> belok · <b>↑/↓</b> naik/turun · <b>Spasi</b> kepak naik · <b>Shift</b> nitro · <b>Z</b> menukik · <b>C</b> turun · <b>V</b> kamera · <b>M</b> peta · <b>P</b> foto
-      <span class="br-only"> · <b>Klik/F</b> tembak · <b>1–4</b> senjata · <b>Q</b> telur · <b>E</b> perisai · <b>R</b> cacing · <b>G</b> ejek · <b>Tab</b> skor</span>
+      <span class="br-only"> · <b>Klik/F</b> tembak · <b>1–4</b> senjata · <b>Q</b> telur · <b>E</b> perisai · <b>R</b> cacing · <b>G</b> ejek · <b>T</b> chat · <b>Tab</b> skor</span>
       <span class="solo-only"> · <b>T</b> waktu · <b>R</b> ulang</span>
     </div>
     <div id="vignette"></div>
@@ -175,7 +176,14 @@
       <span>Kill <b id="br-kills">0</b></span>
     </div>
     <div id="br-zone"></div>
+    <div id="br-event"></div>
     <div id="br-feed"></div>
+    <div id="br-chat">
+      <div id="br-chat-log"></div>
+      <form id="br-chat-form" class="hidden" autocomplete="off">
+        <input id="br-chat-input" placeholder="Ketik pesan… (Enter kirim, Esc batal)" />
+      </form>
+    </div>
     <div id="br-center"></div>
     <div id="br-vitals">
       <div class="bar hp"><div id="br-hp-fill"></div><label>Darah <b id="br-hp-text">100</b></label></div>

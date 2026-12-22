@@ -34,6 +34,8 @@ npm start          # build + server sekaligus
 
 Variabel lingkungan server: `PORT` (default 7777), `STATIC_DIR` (default `dist/`), `DATA_DIR` (default `data/`, lokasi `leaderboard.json`).
 
+Khusus pengujian: `EVENT_DELAY=5` membuat quick event muncul setiap 5 detik, dan `EVENT_KIND=tempest` atau `EVENT_KIND=lootrain` memaksa satu jenis event. Contoh: `EVENT_DELAY=4 EVENT_KIND=tempest npm run server`.
+
 Parameter URL:
 
 | Parameter | Fungsi |
@@ -88,9 +90,22 @@ Pemain yang masuk di tengah ronde menonton sampai ronde berikutnya. Ronde yang d
 
 Burung yang tumbang menjatuhkan amunisi dan satu item acak.
 
+**Quick event**
+
+Selama ronde, server memicu event acak. Event pertama muncul 35–55 detik setelah ronde dimulai, lalu ada jeda 40–70 detik antar-event. Setiap event diumumkan 6 detik sebelumnya di tengah layar, di chat, dan di label bawah info zona.
+
+| Event | Durasi | Efek |
+|---|---|---|
+| Badai Hebat | 26 dtk | Langit gelap, hujan, dan kabut tebal. Angin 10–16 m/s menyeret burung dan arahnya berubah-ubah. Turbulensi mengguncang arah, dongakan, dan kemiringan burung, sehingga bidikan ikut goyah, ditambah hentakan angin acak. Efeknya lebih lemah dekat tanah (sekitar 35%) dan di dalam kanopi. Petir menyambar tiap 1–2 detik di dekat posisi yang dituju burung. Sebelumnya muncul kolom cahaya biru selama 1,5 detik, lalu petir memberi 25 damage dalam radius 9 m. Perisai gelembung menahan petir. |
+| Hujan Loot | 8 dtk | 16 loot acak jatuh di satu titik di dalam zona aman. Titiknya ditandai cincin emas di peta mini sejak peringatan. |
+
+**Chat**
+
+Tekan <kbd>T</kbd> untuk mengetik, <kbd>Enter</kbd> untuk mengirim, dan <kbd>Esc</kbd> untuk batal. Pesan muncul di log kiri bawah, yang memudar setelah 10 detik, dan sebagai balon di atas kepala burung pengirim. Pemain yang sedang menonton juga bisa chat. Server membuang karakter kontrol, membatasi pesan 120 karakter, dan mengizinkan maksimal 4 pesan per 6 detik. Selama mengetik, burung meluncur sendiri tanpa kendali.
+
 **Arsitektur**
 
-Server ([server/](server/)) memegang darah, inventori, loot, zona, damage, telur, dan leaderboard. Klien mengirim posisi 20×/detik dan arah tembakan (*hitscan* dari kamera). Server lalu menghitung siapa yang terkena, termasuk pengecekan terhalang terrain. Posisi pemain lain diinterpolasi dengan jeda 110 ms. Aturan bersama ada di [src/shared/rules.js](src/shared/rules.js).
+Server ([server/](server/)) memegang darah, inventori, loot, zona, damage, telur, event, petir, chat, dan leaderboard. Klien mengirim posisi 20×/detik dan arah tembakan (*hitscan* dari kamera). Server lalu menghitung siapa yang terkena, termasuk pengecekan terhalang terrain. Posisi pemain lain diinterpolasi dengan jeda 110 ms. Aturan bersama ada di [src/shared/rules.js](src/shared/rules.js).
 
 Uji tanpa browser: `node tools/bots.mjs 3 ws://localhost:7777/ws r1 45`. Perintah ini menjalankan 3 bot yang masuk, saling tembak, dan menyelesaikan satu ronde. Uji dengan dua browser sungguhan: `node tools/mptest.mjs http://localhost:7777`.
 
@@ -108,7 +123,7 @@ Uji tanpa browser: `node tools/bots.mjs 3 ws://localhost:7777/ws r1 45`. Perinta
 | C | Turun; untuk mendarat, melambat di dekat tanah |
 | Mouse | Arah pandang (klik layar untuk mengunci kursor) |
 | V | Kamera orang pertama / ketiga |
-| T | Ganti waktu: Pagi, Siang, Sore, Senja (solo saja) |
+| T | Ganti waktu: Pagi, Siang, Sore, Senja (solo); chat (battle) |
 | M | Peta mini |
 | H | Bantuan |
 | P | Mode foto (HUD disembunyikan) |
@@ -126,6 +141,7 @@ Tambahan di Battle Royale:
 | 1–4 / scroll | Ganti senjata |
 | Q / E / R | Telur bom / perisai gelembung / cacing sehat |
 | G | Ejek lawan (gelembung teks di atas kepala) |
+| T | Chat (Enter kirim, Esc batal) |
 | Tab | Papan skor |
 | Enter | Host: mulai ronde sekarang |
 
@@ -160,11 +176,13 @@ src/
   battle.js         klien battle royale: lobi, sinkronisasi, tembak, skill, loot, zona, HUD, penonton
   arsenal.js        senjata, jetpack berapi, tracer, ledakan, loot instanced
   remote.js         burung pemain lain (interpolasi, warna, papan nama + darah)
+  weather.js        visual badai: hujan, kolom peringatan petir, sambaran petir
+  chat.js           log + input chat di dalam pertandingan
   net.js            klien WebSocket
   shared/rules.js   aturan bersama klien & server (senjata, loot, zona, skill)
 server/
   index.js          HTTP statis + WebSocket /ws, daftar server (lobi)
-  room.js           satu pertandingan: fase ronde, hitscan, damage, loot, zona, telur
+  room.js           satu pertandingan: fase ronde, hitscan, damage, loot, zona, telur, quick event, chat
   leaderboard.js    papan peringkat (JSON di DATA_DIR)
 Dockerfile, docker-compose.yml
 tools/              skrip puppeteer (screenshot, uji fisika, uji multiplayer) + bot WebSocket

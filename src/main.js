@@ -126,7 +126,7 @@ function buildWorld(assets) {
   const hud = new HUD(hf, world);
 
   scene.add(camera); // the first-person gun viewmodel hangs off the camera
-  const battle = new Battle({ scene, camera, bird, hf, world, fx, audio, hud, input, weaponsScene: assets.weapons.scene, birdTemplate });
+  const battle = new Battle({ scene, camera, bird, hf, world, fx, audio, hud, input, sky, weaponsScene: assets.weapons.scene, birdTemplate });
   wireBattle(battle);
 
   G = { hf, sky, veg, water, fx, ambient, bird, adventure, hud, world, terrainMesh, battle };
@@ -294,7 +294,9 @@ $('btn-free').addEventListener('click', () => {
 });
 $('btn-again').addEventListener('click', () => start('adventure'));
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && state === 'playing' && input.wasLocked) pause(true);
+  // opening the battle chat frees the cursor on purpose; that is not a pause
+  const chatting = G?.battle.chat.open;
+  if (!document.pointerLockElement && state === 'playing' && input.wasLocked && !chatting) pause(true);
   input.wasLocked = !!document.pointerLockElement;
 });
 
