@@ -1,12 +1,28 @@
 services:
+  # game server: WebSocket rooms + leaderboard, also serves the client on 7777
   sayap-rimba:
-    build: .
+    build:
+      context: .
+      target: server
     image: sayap-rimba:latest
     container_name: sayap-rimba
     ports:
       - "7777:7777"
     volumes:
       - leaderboard:/data
+    restart: unless-stopped
+
+  # nginx serving the built client on 5173, /ws proxied to sayap-rimba
+  web:
+    build:
+      context: .
+      target: web
+    image: sayap-rimba-web:latest
+    container_name: sayap-rimba-web
+    ports:
+      - "5173:80"
+    depends_on:
+      - sayap-rimba
     restart: unless-stopped
 
 volumes:

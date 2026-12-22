@@ -89,7 +89,8 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws, req) => {
   const c = {
     id: nextClient++, ws, room: null, name: null, baseName: null,
-    ip: req.socket.remoteAddress,
+    // behind the nginx container the real address comes in X-Forwarded-For
+    ip: String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress,
     sendRaw: (s) => ws.readyState === 1 && ws.send(s),
     send: (o) => ws.readyState === 1 && ws.send(JSON.stringify(o)),
   };

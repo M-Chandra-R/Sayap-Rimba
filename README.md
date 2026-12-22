@@ -7,19 +7,26 @@ Game petualangan berbasis Three.js. Pemain terbang sebagai burung di hutan rimba
 ### Server multiplayer (Docker)
 
 ```bash
-docker compose up -d --build     # build client + jalankan server game
+docker compose up -d --build     # build client + jalankan server game dan nginx
 docker compose logs -f           # lihat log (pemain masuk/keluar)
 docker compose down              # hentikan
 ```
 
-Buka `http://<IP-PC-server>:7777` dari perangkat mana pun di jaringan yang sama (contoh: `http://192.168.30.204:7777`). Satu container melayani file game dan WebSocket `/ws` di port 7777. Port 8080 tidak dipakai karena sudah terpakai ERPNext di mesin ini.
+Ada dua container:
+
+| Service | Port | Isi |
+|---|---|---|
+| `web` (nginx) | 5173 | File hasil build. WebSocket `/ws` dan `/health` diteruskan ke `sayap-rimba`. Konfigurasi di [nginx/default.conf](nginx/default.conf). |
+| `sayap-rimba` (Node) | 7777 | Server game. Port ini juga tetap melayani file game. |
+
+Buka `http://<IP-PC-server>:5173` dari perangkat mana pun di jaringan yang sama (contoh: `http://192.168.30.204:5173`). Alamat lama `:7777` tetap bisa dipakai. Port 5173 bentrok dengan `npm run dev`, jadi hentikan Vite dulu sebelum `docker compose up`. Port 8080 tidak dipakai karena sudah terpakai ERPNext di mesin ini.
 
 Leaderboard disimpan di volume Docker `3d-game_leaderboard`, jadi tetap ada setelah container di-restart. Untuk mereset: `docker compose down && docker volume rm 3d-game_leaderboard`.
 
-Jika klien lain tidak bisa membuka halaman, izinkan port 7777 di Windows Firewall:
+Jika klien lain tidak bisa membuka halaman, izinkan portnya di Windows Firewall:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Sayap Rimba 7777" -Direction Inbound -Protocol TCP -LocalPort 7777 -Action Allow
+New-NetFirewallRule -DisplayName "Sayap Rimba" -Direction Inbound -Protocol TCP -LocalPort 5173,7777 -Action Allow
 ```
 
 ### Tanpa Docker
@@ -185,7 +192,8 @@ server/
   index.js          HTTP statis + WebSocket /ws, daftar server (lobi)
   room.js           satu pertandingan: fase ronde, hitscan, damage, loot, zona, telur, quick event, chat
   leaderboard.js    papan peringkat (JSON di DATA_DIR)
-Dockerfile, docker-compose.yml
+Dockerfile, docker-compose.yml   target `server` (Node) dan `web` (nginx)
+nginx/default.conf  nginx: file statis di 5173, proxy /ws ke server game
 tools/              skrip puppeteer (screenshot, uji fisika, uji multiplayer) + bot WebSocket
 ```
 
