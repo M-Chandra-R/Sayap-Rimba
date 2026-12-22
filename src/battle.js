@@ -5,6 +5,7 @@ import { RemoteBird, GUN_MOUNT } from './remote.js';
 import { ParticlePool } from './particles.js';
 import { Weather } from './weather.js';
 import { Chat } from './chat.js';
+import { foliageUniforms } from './foliage.js';
 import {
   WEAPONS, WEAPON_IDS, SKILLS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, EVENTS,
 } from './shared/rules.js';
@@ -148,7 +149,9 @@ export class Battle {
       fuel: $('br-fuel-fill'), wname: $('br-wname'), ammo: $('br-ammo'), slots: $('br-slots'), skills: $('br-skills'),
       center: $('br-center'), hit: $('hitmarker'), hurt: $('br-hurt'), storm: $('br-storm'), death: $('br-death'),
       score: $('scoreboard'), end: $('br-end'), cross: $('crosshair'), kills: $('br-kills'), event: $('br-event'),
+      spec: $('br-spectate'),
     };
+    $('btn-spectate').addEventListener('click', () => this.closeDeath());
     $('mp-login-form').addEventListener('submit', (e) => {
       e.preventDefault();
       this.login($('mp-name').value);
@@ -335,7 +338,7 @@ export class Battle {
     this.setupLocalBird(true);
     this.onEnter?.();
     this.dom.room.textContent = m.room.name;
-    if (!this.alive) this.startSpectating(null, 'Ronde sedang berjalan. Kamu menonton sampai ronde berikutnya.');
+    if (!this.alive) this.startSpectating(null, 'Kamu menonton pemain lain sampai ronde berikutnya dimulai.', 'Ronde sedang berjalan');
     this.hud.toast(`Masuk ke ${m.room.name}`, 2);
     this.chat.system(`Selamat datang di ${m.room.name}. Tekan T untuk chat.`);
     if (m.event) this.onEvent(m.event);
@@ -365,6 +368,7 @@ export class Battle {
     this.weather.clear();
     this.sky.setStorm(0);
     this.audio.setStorm(0);
+    foliageUniforms.uWind.value = 1;
     this.setupLocalBird(false);
   }
 
@@ -541,10 +545,23 @@ export class Battle {
     this.startSpectating(m.k || null, `${by} Peringkat #${m.alive + 1}`);
   }
 
-  startSpectating(id, text) {
+  // the result dialog stays until the player presses Spectate; the cursor is freed to click it
+  startSpectating(id, text, title = 'KAMU TUMBANG!') {
     this.spectate = id && this.remotes.has(id) ? id : this.pickSpectate(0);
+    $('br-death-title').textContent = title;
     $('br-death-text').textContent = text;
     this.dom.death.classList.remove('hidden');
+    this.input.releaseLock();
+  }
+
+  closeDeath() {
+    this.dom.death.classList.add('hidden');
+    $('btn-spectate').blur();
+  }
+
+  // main.js keeps the game running (no pause screen) while one of these needs the mouse
+  get wantsCursor() {
+    return this.chat.open || !this.dom.death.classList.contains('hidden');
   }
 
   pickSpectate(dir) {
@@ -727,6 +744,7 @@ export class Battle {
     this.weather.update(dt, this.camera, s, b.wind);
     this.sky.setStorm(s);
     this.audio.setStorm(s);
+    foliageUniforms.uWind.value = 1 + 2.2 * s * gust; // trees and grass thrash in the storm
   }
 
   // ---------------------------------------------------------------- helpers
@@ -1052,13 +1070,15 @@ export class Battle {
       want.y = Math.max(want.y, this.hf.get(want.x, want.z) + 1.5);
       cam.position.lerp(want, Math.min(1, dt * 4));
       cam.lookAt(t.pos);
-      $('br-spectate').textContent = `Menonton: ${t.name}  ·  A/D untuk ganti`;
+      const label = `Menonton <b>${esc(t.name)}</b> · A/D untuk ganti`;
+      if (label !== this.specLabel) this.dom.spec.innerHTML = this.specLabel = label;
     } else {
       // nobody left to watch: slow orbit
       const a = performance.now() / 8000;
       cam.position.set(Math.cos(a) * 120, 90, Math.sin(a) * 120);
       cam.lookAt(0, 20, 0);
-      $('br-spectate').textContent = 'Menunggu ronde berikutnya…';
+      const label = 'Menunggu ronde berikutnya…';
+      if (label !== this.specLabel) this.dom.spec.innerHTML = this.specLabel = label;
     }
   }
 
@@ -1072,6 +1092,8 @@ export class Battle {
     d.hit.style.opacity = this.hitT > 0 ? 1 : 0;
     d.cross.classList.toggle('zoom', !!this.bird.zoom);
     d.cross.style.display = this.alive ? '' : 'none';
+    // small "watching X" tag once the death dialog is dismissed
+    d.spec.classList.toggle('hidden', this.alive || !d.death.classList.contains('hidden') || !d.end.classList.contains('hidden'));
     if (this.centerT > 0) {
       this.centerT -= dt;
       if (this.centerT <= 0) d.center.classList.remove('show');

@@ -63,7 +63,7 @@ Burung-burung berukuran besar memegang senjata yang lebih besar lagi dan terbang
 4. Saat ada 2 pemain atau lebih, hitung mundur 15 detik berjalan otomatis. Host juga bisa menekan Enter untuk mulai dalam 4 detik.
 5. Semua pemain diterjunkan di sekitar zona. Kumpulkan loot (ditandai pilar cahaya berwarna), lalu bertarung.
 6. Badai ungu menyusut dalam 5 fase. Berada di luar zona mengurangi darah setiap detik.
-7. Pemain yang tumbang menonton pemain lain (A/D untuk ganti). Setelah ronde selesai, muncul hasil ronde dan papan peringkat global, lalu ronde baru dimulai.
+7. Pemain yang tumbang melihat dialog berisi penyebab kematian dan peringkat. Tombol **Spectate** menutup dialog, lalu pemain menonton pemain lain yang masih hidup (A/D untuk ganti). Setelah ronde selesai, muncul hasil ronde dan papan peringkat global, lalu ronde baru dimulai.
 
 Pemain yang masuk di tengah ronde menonton sampai ronde berikutnya. Ronde yang dimainkan sendirian tidak dihitung sebagai kemenangan di leaderboard.
 
@@ -163,7 +163,7 @@ src/
   main.js           renderer, loading, state game, loop utama
   bird.js           fisika terbang/jalan, animasi sayap, kamera
   terrain.js        shader splat terrain (triplanar untuk batu, efek basah, bayangan kanopi)
-  vegetation.js     penempatan vegetasi, tabrakan
+  vegetation.js     penempatan vegetasi, tabrakan, hamparan rumput di sekitar kamera (GPU)
   culling.js        culling per instance (frustum, jarak, oklusi terrain) + pemilihan LOD
   post.js           color grading + sharpening
   foliage.js        patch shader daun (angin, translusensi)
@@ -212,6 +212,7 @@ Prosesnya sekitar 1 menit (atlas daun paling lama). Skrip menulis ulang `public/
 | Frustum culling | Per instance tanaman, dicek terhadap sudut pandang horizontal kamera ([src/culling.js](src/culling.js)). Kamera refleksi memakai arah yang sama sehingga hasilnya tetap valid. Terrain dipecah menjadi 4×4 chunk agar kamera utama, shadow, dan refleksi masing-masing membuang chunk di luar pandangan. |
 | Distance culling | Tanaman kecil hilang setelah 170–190 m. Pohon dan batu hilang di jarak tempat kabut sudah menutupi ~98,5%, sehingga jaraknya mengikuti waktu (Senja lebih pendek). |
 | Occlusion culling | Pohon di balik bukit/gunung (jarak > 140 m) dibuang. Pengecekan memakai garis pandang ke grid tinggi *minimum* terrain (konservatif) dan disebar 700 tes per frame. Terrain dan langit digambar setelah pohon supaya early-z melewati piksel yang tertutup. |
+| Rumput | Satu draw call instanced (12 ribu, 32 ribu, atau 48 ribu rumpun untuk low, medium, dan high). Setiap rumpun berisi 7 bilah. Rumpun disebar di persegi 84, 124, atau 144 m yang mengikuti kamera. Rumpun yang keluar dari satu sisi muncul lagi di sisi seberang, jadi tidak ada data yang diperbarui per frame. Tinggi tanah dan kepadatan dibaca dari tekstur di vertex shader: tidak ada rumput di air, tebing, dan aliran sungai dataran tinggi, dan rumput lebih jarang di bawah kanopi. Rumpun mengecil ke tepi area, tidak dirender di atas 90 m, dan tidak ikut pantulan air. Biayanya sekitar 0,8 ms per frame pada kualitas medium. |
 | Backface culling | Batang, kayu, dan batu memakai `FrontSide`. Daun tetap dua sisi. |
 | LOD | 3 level untuk pohon, batu, dan kayu; 2 level untuk tanaman kecil. Dibuat di Blender ([blender/lod.py](blender/lod.py)), dengan histeresis 4 m agar tidak berkedip. |
 | Culling per pass | Tanaman kecil tidak ikut refleksi air (layer 1). Pohon di luar pandangan yang masih dalam jangkauan bayangan dirender hanya ke shadow map sebagai proxy (layer 2), sehingga bayangan tetap lengkap. Pass refleksi dilewati jika tidak ada petak air di layar. |

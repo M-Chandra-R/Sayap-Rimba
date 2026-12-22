@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mulberry32, SpatialHash } from './util.js';
-import { patchFoliage } from './foliage.js';
-import { CullingSystem, InstanceSet } from './culling.js';
+import { patchFoliage, foliageUniforms } from './foliage.js';
+import { CullingSystem, InstanceSet, LAYER } from './culling.js';
 
 const DENSITY = { low: 0.45, medium: 0.75, high: 1.0 };
+// grass clumps kept around the camera, and the side of the square they cover (metres)
+const GRASS = { low: { count: 12000, size: 84 }, medium: { count: 32000, size: 124 }, high: { count: 48000, size: 144 } };
 // LOD switch distances in metres (LOD0 below the first, LOD1 below the second, LOD2 beyond)
 const LOD_DIST = {
   giant: [90, 230], mid: [65, 170], canopy: [55, 150], palm: [60, 160],
@@ -87,6 +89,7 @@ export class Vegetation {
     this.group = new THREE.Group();
     this.group.name = 'vegetation';
     scene.add(this.group);
+    this.grassCfg = GRASS[quality] ?? GRASS.medium;
   }
 
   // Pull the meshes of each named Blender object (multi-material objects come as a Group)
@@ -215,6 +218,13 @@ export class Vegetation {
         this.culling.add(set);
       });
     }
+    this.grass = new GrassField(this.hf, this.canopy, this.plateauH, this.streamPts, this.grassCfg);
+    this.group.add(this.grass.mesh);
+  }
+
+  // plateau stream path (for keeping grass out of its water); set before build()
+  setStream(points) {
+    this.streamPts = points;
   }
 
   // Per recipe material clones so each plant type gets its own wind settings
@@ -253,6 +263,7 @@ export class Vegetation {
 
   update(camera, fogDensity) {
     this.culling.update(camera, fogDensity);
+    this.grass?.update(camera);
   }
 
   // push a sphere out of trunks and rocks; returns true on contact
@@ -284,5 +295,207 @@ export class Vegetation {
       }
     });
     return inside;
+  }
+}
+
+const GRASS_VERT_HEAD = /* glsl */ `
+  attribute vec4 aClump; // x, z inside the wrap square, rotation, scale
+  attribute float aTip; // 0 at the root, 1 at the blade tip
+  uniform highp sampler2D uGround; // r = height, g = density, b = canopy shade
+  uniform float uGN, uGStep, uGHalf, uSize, uTime, uWind;
+  uniform vec3 uCam;
+  varying float vTip;
+  varying float vShade;
+  varying float vHue;
+  vec4 groundAt(vec2 p) {
+    vec2 f = (p + uGHalf) / uGStep;
+    vec2 i = clamp(floor(f), vec2(0.0), vec2(uGN - 2.0));
+    vec2 t = clamp(f - i, 0.0, 1.0);
+    ivec2 c = ivec2(i);
+    vec4 a = texelFetch(uGround, c, 0);
+    vec4 b = texelFetch(uGround, c + ivec2(1, 0), 0);
+    vec4 d = texelFetch(uGround, c + ivec2(0, 1), 0);
+    vec4 e = texelFetch(uGround, c + ivec2(1, 1), 0);
+    return mix(mix(a, b, t.x), mix(d, e, t.x), t.y);
+  }`;
+
+const GRASS_VERT_BODY = /* glsl */ `
+  // each clump keeps its world spot and wraps to the far side as the camera moves on
+  vec2 rel = mod(aClump.xy - uCam.xz + 0.5 * uSize, uSize) - 0.5 * uSize;
+  vec2 wp = uCam.xz + rel;
+  vec4 g = groundAt(wp);
+  float hash = fract(sin(dot(aClump.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float fade = 1.0 - smoothstep(0.22 * uSize, 0.5 * uSize, length(rel));
+  float s = aClump.w * fade * step(hash, g.g);
+  float ca = cos(aClump.z);
+  float sa = sin(aClump.z);
+  vec3 p = position;
+  p.xz = mat2(ca, -sa, sa, ca) * p.xz;
+  p *= s;
+  float ph = wp.x * 0.23 + wp.y * 0.19;
+  float w = (sin(uTime * 1.7 + ph) * 0.65 + sin(uTime * 3.3 + ph * 1.9) * 0.35) * uWind;
+  float bend = aTip * aTip * s;
+  p.x += w * 0.16 * bend;
+  p.z += w * 0.09 * bend;
+  vec3 transformed = vec3(wp.x, g.r - 0.04, wp.y) + p;
+  vTip = aTip;
+  vShade = g.b;
+  vHue = hash;`;
+
+const GRASS_FRAG = /* glsl */ `
+  #include <color_fragment>
+  vec3 gRoot = vec3(0.022, 0.045, 0.012);
+  vec3 gTip = mix(vec3(0.13, 0.25, 0.05), vec3(0.24, 0.26, 0.07), vHue * 0.6);
+  diffuseColor.rgb = mix(gRoot, gTip, smoothstep(0.0, 1.0, vTip)) * (1.0 - 0.45 * vShade) * (0.85 + 0.3 * vHue);`;
+
+/**
+ * Dense grass carpet around the camera: one instanced draw of grass clumps placed on the
+ * heightfield in the vertex shader. Clumps wrap around a square that follows the camera,
+ * thin out under the canopy, and skip water, cliffs and the plateau stream.
+ */
+class GrassField {
+  constructor(hf, canopy, plateauH, stream, { count, size }) {
+    this.hf = hf;
+    this.size = size;
+    const geo = new THREE.InstancedBufferGeometry();
+    const blade = GrassField.clump();
+    geo.setAttribute('position', blade.position);
+    geo.setAttribute('normal', blade.normal);
+    geo.setAttribute('aTip', blade.tip);
+    geo.setIndex(blade.index);
+    // jittered grid so the carpet has no gaps or clusters
+    const side = Math.ceil(Math.sqrt(count));
+    const cell = size / side;
+    const R = mulberry32(777);
+    const data = new Float32Array(side * side * 4);
+    for (let i = 0; i < side * side; i++) {
+      data[i * 4] = ((i % side) + R()) * cell;
+      data[i * 4 + 1] = (Math.floor(i / side) + R()) * cell;
+      data[i * 4 + 2] = R() * Math.PI * 2;
+      data[i * 4 + 3] = 0.7 + R() * 0.65;
+    }
+    geo.setAttribute('aClump', new THREE.InstancedBufferAttribute(data, 4));
+    geo.instanceCount = side * side;
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+
+    this.uniforms = {
+      uGround: { value: GrassField.groundTexture(hf, canopy, plateauH, stream) },
+      uGN: { value: hf.n }, uGStep: { value: hf.step }, uGHalf: { value: hf.half },
+      uSize: { value: size }, uCam: { value: new THREE.Vector3() },
+      uTime: foliageUniforms.uTime, uWind: foliageUniforms.uWind,
+    };
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.35 });
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${GRASS_VERT_HEAD}`)
+        .replace('#include <begin_vertex>', GRASS_VERT_BODY);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vTip;\nvarying float vShade;\nvarying float vHue;')
+        .replace('#include <color_fragment>', GRASS_FRAG);
+    };
+    mat.customProgramCacheKey = () => 'grass-field';
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.name = 'grass';
+    this.mesh.frustumCulled = false;
+    this.mesh.receiveShadow = true;
+    this.mesh.layers.set(LAYER.MAIN_ONLY); // not in the water reflection
+  }
+
+  // 7 curved, tapered blades leaning out from one root, ~0.9 m across
+  static clump() {
+    const R = mulberry32(4242);
+    const pos = [];
+    const tip = [];
+    const idx = [];
+    const levels = [0, 0.4, 0.75];
+    for (let b = 0; b < 7; b++) {
+      const a = R() * Math.PI * 2;
+      const r = Math.sqrt(R()) * 0.32;
+      const ox = Math.cos(a) * r;
+      const oz = Math.sin(a) * r;
+      const h = 0.45 + R() * 0.5;
+      const lean = 0.12 + R() * 0.28;
+      const la = a + (R() - 0.5) * 1.2; // lean roughly outward
+      const face = R() * Math.PI; // blade facing
+      const fx = Math.cos(face);
+      const fz = Math.sin(face);
+      const wdt = 0.035 + R() * 0.025;
+      const base = pos.length / 3;
+      for (const t of levels) {
+        const cx = ox + Math.cos(la) * lean * t * t;
+        const cz = oz + Math.sin(la) * lean * t * t;
+        const w = wdt * (1 - t * 0.8);
+        pos.push(cx - fx * w, h * t, cz - fz * w, cx + fx * w, h * t, cz + fz * w);
+        tip.push(t, t);
+      }
+      pos.push(ox + Math.cos(la) * lean, h, oz + Math.sin(la) * lean);
+      tip.push(1);
+      for (let l = 0; l < levels.length - 1; l++) {
+        const i = base + l * 2;
+        idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+      }
+      const last = base + (levels.length - 1) * 2;
+      idx.push(last, last + 1, last + 2);
+    }
+    const nrm = new Float32Array(pos.length);
+    for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1; // lit like the ground it grows from
+    return {
+      position: new THREE.Float32BufferAttribute(pos, 3),
+      normal: new THREE.BufferAttribute(nrm, 3),
+      tip: new THREE.Float32BufferAttribute(tip, 1),
+      index: idx,
+    };
+  }
+
+  // height + where grass may grow, one texel per heightfield sample
+  static groundTexture(hf, canopy, plateauH, stream) {
+    const n = hf.n;
+    const out = new Float32Array(n * n * 4);
+    const segs = [];
+    for (let i = 0; stream && i < stream.length - 1; i++) segs.push([stream[i], stream[i + 1]]);
+    const nearStream = (x, z, r) => segs.some(([a, b]) => {
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(x - a[0] - dx * t, z - a[2] - dz * t) < r;
+    });
+    const ss = (a, b, v) => {
+      const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const i = r * n + c;
+        const x = -hf.half + c * hf.step;
+        const z = -hf.half + r * hf.step;
+        const h = hf.data[i];
+        let d = 0;
+        let cov = 0;
+        if (h > hf.water + 0.15) {
+          d = 1 - ss(0.5, 0.95, hf.slope(x, z));
+          if (h > plateauH - 5 && h < plateauH + 0.5 && nearStream(x, z, 5.5)) d = 0;
+          cov = Math.min(1, canopy.sample(x, z));
+          d *= 1 - 0.5 * cov;
+        }
+        out[i * 4] = h;
+        out[i * 4 + 1] = d;
+        out[i * 4 + 2] = cov;
+        out[i * 4 + 3] = 1;
+      }
+    }
+    const tex = new THREE.DataTexture(out, n, n, THREE.RGBAFormat, THREE.FloatType);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  update(camera) {
+    const cam = camera.position;
+    this.uniforms.uCam.value.copy(cam);
+    // nothing to see from high up: skip the draw entirely
+    const ground = Math.max(this.hf.get(cam.x, cam.z), this.hf.water);
+    this.mesh.visible = cam.y - ground < 90;
   }
 }

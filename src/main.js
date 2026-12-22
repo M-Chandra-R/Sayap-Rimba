@@ -91,6 +91,7 @@ function buildWorld(assets) {
 
   const canopy = new CanopyMap(world.size);
   const veg = new Vegetation(scene, hf, canopy, quality, world.plateauWater);
+  veg.setStream([...world.stream, world.waterfall.top]);
   veg.build(assets.flora.scene, assets.rocks.scene, assets.lods.scene);
   const canopyTex = canopy.finish();
 
@@ -294,9 +295,9 @@ $('btn-free').addEventListener('click', () => {
 });
 $('btn-again').addEventListener('click', () => start('adventure'));
 document.addEventListener('pointerlockchange', () => {
-  // opening the battle chat frees the cursor on purpose; that is not a pause
-  const chatting = G?.battle.chat.open;
-  if (!document.pointerLockElement && state === 'playing' && input.wasLocked && !chatting) pause(true);
+  // the battle chat and death dialog free the cursor on purpose; that is not a pause
+  const wanted = G?.battle.wantsCursor;
+  if (!document.pointerLockElement && state === 'playing' && input.wasLocked && !wanted) pause(true);
   input.wasLocked = !!document.pointerLockElement;
 });
 
