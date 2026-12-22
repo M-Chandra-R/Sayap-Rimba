@@ -320,30 +320,8 @@ export class LootField {
       });
       this.kinds[type] = { attr, meshes, max, scale: LOOT[type].weapon ? 1.5 : 1.7 };
     }
-    // light pillars so loot can be spotted from the air
-    const alpha = (() => {
-      const c = document.createElement('canvas');
-      c.width = 4;
-      c.height = 64;
-      const g = c.getContext('2d');
-      const grd = g.createLinearGradient(0, 0, 0, 64);
-      grd.addColorStop(0, 'rgba(255,255,255,0)');
-      grd.addColorStop(1, 'rgba(255,255,255,1)');
-      g.fillStyle = grd;
-      g.fillRect(0, 0, 4, 64);
-      return new THREE.CanvasTexture(c);
-    })();
-    const beamGeo = new THREE.CylinderGeometry(0.35, 0.35, 22, 8, 1, true).translate(0, 11, 0);
-    const beamMat = new THREE.MeshBasicMaterial({ alphaMap: alpha, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    this.beams = new THREE.InstancedMesh(beamGeo, beamMat, 512);
-    this.beams.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(512 * 3), 3);
-    this.beams.frustumCulled = false;
-    this.beams.count = 0;
-    this.beams.renderOrder = 4;
-    scene.add(this.beams);
-    this.beamColors = { ammo: 0xffd23f, armor: 0x4a8bff, fuel: 0xff5a2a, egg: 0xfff3c4, shield: 0x40f0ff, heal: 0xff7ab0, shotgun: 0xc58cff, sniper: 0xc58cff, minigun: 0xc58cff };
+    // no light pillars: loot has to be found by looking around
     this.time = 0;
-    this.col = new THREE.Color();
   }
 
   set(list) {
@@ -371,7 +349,6 @@ export class LootField {
     this.time += dt;
     const counts = {};
     for (const k of Object.keys(this.kinds)) counts[k] = 0;
-    let nb = 0;
     const R2 = 260 * 260;
     if (visible) {
       for (const it of this.items.values()) {
@@ -386,12 +363,6 @@ export class LootField {
         TMP_M.compose(TMP_V, TMP_Q, TMP_S.setScalar(kind.scale));
         TMP_M.toArray(kind.attr.array, counts[it.type] * 16);
         counts[it.type]++;
-        if (nb < 512) {
-          TMP_M.compose(it.pos, TMP_Q.identity(), TMP_S.setScalar(1));
-          this.beams.setMatrixAt(nb, TMP_M);
-          this.beams.setColorAt(nb, this.col.set(this.beamColors[it.type] ?? 0xffffff));
-          nb++;
-        }
       }
     }
     for (const [type, kind] of Object.entries(this.kinds)) {
@@ -401,10 +372,6 @@ export class LootField {
       }
       kind.attr.needsUpdate = true;
     }
-    this.beams.count = nb;
-    this.beams.visible = nb > 0;
-    this.beams.instanceMatrix.needsUpdate = true;
-    this.beams.instanceColor.needsUpdate = true;
   }
 
   clear() {

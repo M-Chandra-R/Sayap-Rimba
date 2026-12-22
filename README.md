@@ -68,7 +68,7 @@ Burung-burung berukuran besar memegang senjata yang lebih besar lagi dan terbang
 2. Pilih server di daftar, atau buat server baru. Ada dua server permanen: *Hutan Utama* dan *Lembah Air Terjun*.
 3. Selama menunggu, pemain bebas latihan terbang. Tembakan belum memberi damage.
 4. Saat ada 2 pemain atau lebih, hitung mundur 15 detik berjalan otomatis. Host juga bisa menekan Enter untuk mulai dalam 4 detik.
-5. Semua pemain diterjunkan di sekitar zona. Kumpulkan loot (ditandai pilar cahaya berwarna), lalu bertarung.
+5. Semua pemain diterjunkan di sekitar zona. Cari loot (tidak ada penanda cahaya, jadi perhatikan benda yang melayang dan berputar di tanah), lalu bertarung.
 6. Badai ungu menyusut dalam 5 fase. Berada di luar zona mengurangi darah setiap detik.
 7. Pemain yang tumbang melihat dialog berisi penyebab kematian dan peringkat. Tombol **Spectate** menutup dialog, lalu pemain menonton pemain lain yang masih hidup (A/D untuk ganti). Setelah ronde selesai, muncul hasil ronde dan papan peringkat global, lalu ronde baru dimulai.
 
