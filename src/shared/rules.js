@@ -55,12 +55,18 @@ export const ZONE = {
 // Quick events during a round: announced `warn` seconds ahead, then run for `dur` seconds.
 // tempest = wind + turbulence + lightning bolts aimed near birds; lootrain = a pile of loot drops at one spot.
 export const EVENTS = {
-  first: [35, 55], // seconds into the round before the first event
-  gap: [40, 70], // quiet time between events
+  first: [25, 40], // seconds into the round before the first event
+  gap: [28, 50], // quiet time between events
   warn: 6,
   tempest: { name: 'Badai Hebat', weight: 3, dur: 26, wind: [10, 16], boltEvery: [1.0, 2.2], boltDelay: 1.5, boltRadius: 9, boltDmg: 25 },
   lootrain: { name: 'Hujan Loot', weight: 1, dur: 8, count: 16, spread: 40 },
+  // a wall of water rolls across the whole map; anything below `height` m above the ground at the crest gets hurt
+  tsunami: { name: 'Tsunami', weight: 2, dur: 36, travel: 480, height: 34, band: [-48, 8], dmg: 8, tick: 0.25 },
 };
+export const EVENT_KINDS = ['tempest', 'lootrain', 'tsunami'];
+
+// where the tsunami crest is (metres along its travel direction) `t` seconds after it starts
+export const tsunamiFront = (t) => -EVENTS.tsunami.travel + (2 * EVENTS.tsunami.travel * t) / EVENTS.tsunami.dur;
 
 // Room chat: at most `burst` lines per `per` seconds, `max` characters each
 export const CHAT = { max: 120, burst: 4, per: 6 };
@@ -77,6 +83,7 @@ export const KILL_VERBS = {
   egg: ['menggoreng', 'membuat dadar', 'meledakkan telur di muka'],
   zone: ['tersambar badai', 'kalah sama badai', 'lupa lari dari badai'],
   bolt: ['jadi sate petir', 'kesetrum sampai bulunya berdiri', 'dipanggang petir'],
+  tsunami: ['tersapu tsunami', 'ikut berselancar sampai tamat', 'lupa belajar berenang'],
 };
 
 export const TAUNTS = ['KWAAAK!', 'Cuit cuit, sini lawan!', 'Bulu kamu kurang tebal!', 'Ayam goreng siapa ini?', 'Pew pew pew!', 'Aku elang, kamu ayam!'];

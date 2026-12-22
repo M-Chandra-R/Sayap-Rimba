@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Heightfield } from '../src/heightfield.js';
-import { TICK_HZ } from '../src/shared/rules.js';
+import { TICK_HZ, EVENT_KINDS } from '../src/shared/rules.js';
 import { Room } from './room.js';
 import { Leaderboard } from './leaderboard.js';
 
@@ -61,12 +61,13 @@ const rooms = new Map();
 let nextClient = 1;
 let nextRoom = 1;
 
-function createRoom(name, persistent = false) {
+function createRoom(name, persistent = false, events = EVENT_KINDS) {
   const id = `r${nextRoom++}`;
-  const room = new Room({ id, name, hf, world, board, persistent });
+  const room = new Room({ id, name, hf, world, board, persistent, events });
   rooms.set(id, room);
   return room;
 }
+// the always-on servers roll every quick event
 createRoom('Hutan Utama', true);
 createRoom('Lembah Air Terjun', true);
 
@@ -116,8 +117,10 @@ wss.on('connection', (ws, req) => {
     if (m.t === 'create') {
       const name = cleanName(m.name, 24) || `Sarang ${c.baseName}`;
       if (rooms.size >= 20) return c.send({ t: 'error', msg: 'Terlalu banyak server aktif.' });
+      // the creator picks which quick events may happen; anything unknown is dropped
+      const events = Array.isArray(m.events) ? EVENT_KINDS.filter((k) => m.events.includes(k)) : EVENT_KINDS;
       leaveRoom(c);
-      createRoom(name).add(c);
+      createRoom(name, false, events).add(c);
       return;
     }
     if (m.t === 'join') {

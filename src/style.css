@@ -105,6 +105,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 .room .count { font-variant-numeric: tabular-nums; color: var(--muted); }
 .create-row { display: flex; gap: 8px; margin-top: 12px; }
 .create-row input { flex: 1; }
+#create-events { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
+  font-size: 13.5px; color: var(--muted); }
+#create-events legend { padding: 0 6px; font-size: 12.5px; }
+#create-events label { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ink); }
+#create-events input { accent-color: var(--leaf); }
+.room .room-events { display: block; font-size: 12px; color: #9fd0ff; }
 table.board { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .board th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 4px 6px; }
 .board td { padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
@@ -124,6 +130,7 @@ body:not(.br) .br-only, body.br .solo-only { display: none; }
 #br-event { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; letter-spacing: 0.3px; }
 #br-event[data-kind="tempest"] { color: #9fc4ff; animation: blink 0.6s infinite alternate; }
 #br-event[data-kind="lootrain"] { color: #ffd23f; }
+#br-event[data-kind="tsunami"] { color: #5fc8ff; animation: blink 0.5s infinite alternate; }
 
 /* chat: log fades out on its own, everything shows while typing */
 #br-chat { position: absolute; left: 16px; bottom: 132px; width: min(400px, 60vw); font-size: 13.5px; }

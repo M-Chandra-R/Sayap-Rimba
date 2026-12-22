@@ -49,6 +49,10 @@ export class AudioEngine {
     this.rain = this.loop(this.filter('highpass', 1600, 0.4), 0);
     this.gale = this.loop(this.filter('bandpass', 280, 1.4), 0);
     this.storm = 0;
+    // tsunami: deep rumbling roar that swells as the wave gets close
+    this.roar = this.loop(this.filter('lowpass', 260, 0.9), 0);
+    this.surf = this.loop(this.filter('bandpass', 900, 0.5), 0);
+    this.roarLevel = 0;
     this.nextChirp = 1;
     this.nextCricket = 0;
     this.dusk = 0;
@@ -228,6 +232,10 @@ export class AudioEngine {
     this.storm = level;
   }
 
+  setRoar(level) {
+    this.roarLevel = level;
+  }
+
   // thunder arrives later the further away the bolt is; close ones crack first
   thunder(dist, pan = 0) {
     if (!this.ctx) return;
@@ -259,6 +267,8 @@ export class AudioEngine {
     this.rain.gain.gain.setTargetAtTime(st * 0.2, t, 0.4);
     this.gale.gain.gain.setTargetAtTime(st * 0.45 * howl, t, 0.3);
     this.gale.filter.frequency.setTargetAtTime(220 + howl * 260, t, 0.4);
+    this.roar.gain.gain.setTargetAtTime(this.roarLevel * 0.9, t, 0.25);
+    this.surf.gain.gain.setTargetAtTime(this.roarLevel * this.roarLevel * 0.35, t, 0.25);
     this.water.gain.gain.setTargetAtTime(Math.min(0.5, 30 / Math.max(waterDist, 10)) * 0.6, t, 0.3);
     this.insects.gain.gain.setTargetAtTime(0.02 + dusk * 0.02 + (inCanopy ? 0.01 : 0), t, 0.5);
     this.nextChirp -= dt;

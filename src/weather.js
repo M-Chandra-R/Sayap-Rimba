@@ -16,9 +16,10 @@ const Z = new THREE.Vector3(0, 0, 1);
  * glowing warning columns where lightning is about to land, and the bolts themselves.
  */
 export class Weather {
-  constructor(scene) {
+  constructor(scene, hf, world) {
     this.scene = scene;
     this.level = 0;
+    this.wave = new TsunamiWave(scene, hf, world);
 
     // rain: line segments that wrap around the camera
     this.drops = new Float32Array(RAIN * 3);
@@ -117,6 +118,7 @@ export class Weather {
     this.boltMesh.count = 0;
     this.level = 0;
     this.rain.visible = false;
+    this.wave.hide();
   }
 
   update(dt, camera, level, wind) {
@@ -198,5 +200,110 @@ export class Weather {
     geo.setDrawRange(0, count * 2);
     geo.attributes.position.needsUpdate = true;
     this.rainMat.opacity = 0.45 * Math.min(1, level * 1.5);
+  }
+}
+
+const WAVE_COLS = 110; // across the wave (1100 m wide)
+const WAVE_ROWS = 18; // along the travel direction
+const WAVE_BACK = -110; // metres of water behind the crest
+const WAVE_FRONT = 16; // the steep face in front of it
+const FOAM = new THREE.Color(0.92, 0.96, 1);
+const DEEP = new THREE.Color(0.01, 0.045, 0.06);
+const BODY = new THREE.Color(0.02, 0.14, 0.17);
+
+/**
+ * The tsunami: a ribbon of water riding the terrain, rebuilt every frame around the current
+ * crest position. Tall steep face, a foamy curling lip, and a slope of water trailing behind.
+ */
+class TsunamiWave {
+  constructor(scene, hf, world) {
+    this.hf = hf;
+    this.water = world.waterLevel;
+    const n = (WAVE_COLS + 1) * (WAVE_ROWS + 1);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const idx = [];
+    for (let r = 0; r < WAVE_ROWS; r++) {
+      for (let c = 0; c < WAVE_COLS; c++) {
+        const a = r * (WAVE_COLS + 1) + c;
+        const b = a + WAVE_COLS + 1;
+        idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    geo.setIndex(idx);
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.7,
+    });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 3;
+    scene.add(this.mesh);
+    this.col = new THREE.Color();
+  }
+
+  // 0..1 height of the water at `d` metres ahead (+) or behind (-) the crest
+  static profile(d) {
+    if (d >= 0) return Math.max(0, 1 - (d / WAVE_FRONT) ** 1.6);
+    const t = -d / -WAVE_BACK;
+    return Math.max(0, 1 - t * 0.6 - t * t * 0.4) * (1 - 0.25 * Math.min(1, -d / 18));
+  }
+
+  hide() {
+    this.mesh.visible = false;
+  }
+
+  update(front, dir, height, time) {
+    const dx = Math.cos(dir);
+    const dz = Math.sin(dir);
+    const px = -dz;
+    const pz = dx;
+    const pos = this.mesh.geometry.attributes.position.array;
+    const colr = this.mesh.geometry.attributes.color.array;
+    let i = 0;
+    for (let r = 0; r <= WAVE_ROWS; r++) {
+      // rows packed tighter around the crest where the shape changes fastest
+      const k = r / WAVE_ROWS;
+      const d = WAVE_BACK + (WAVE_FRONT - WAVE_BACK) * (1 - (1 - k) ** 1.8);
+      const prof = TsunamiWave.profile(d);
+      for (let c = 0; c <= WAVE_COLS; c++) {
+        const u = (c / WAVE_COLS - 0.5) * 1100;
+        const wob = Math.sin(u * 0.03 + time * 1.7) * 2.5 + Math.sin(u * 0.011 - time * 0.9) * 4;
+        const along = front + d + wob * Math.min(1, prof * 2);
+        let x = dx * along + px * u;
+        let z = dz * along + pz * u;
+        const base = Math.max(this.hf.get(x, z), this.water);
+        const h = prof * height * (0.9 + 0.1 * Math.sin(u * 0.05 + time * 2.3));
+        // the lip curls forward over the face
+        const curl = prof > 0.75 && d < 2 ? (prof - 0.75) * 4 * 7 : 0;
+        x += dx * curl;
+        z += dz * curl;
+        pos[i * 3] = x;
+        pos[i * 3 + 1] = prof < 0.02 ? base - 1.5 : base + h;
+        pos[i * 3 + 2] = z;
+        // foam on the crest and face, deep teal in the body
+        const crest = d > -9 && d < 5 ? Math.max(0, (prof - 0.72) / 0.2) : 0;
+        const streak = d > 0 ? 0.35 * prof * (0.5 + 0.5 * Math.sin(u * 0.21 + time * 3)) : 0;
+        const foam = crest + streak;
+        this.col.copy(DEEP).lerp(BODY, Math.min(1, prof * 1.4)).lerp(FOAM, Math.min(1, foam));
+        colr[i * 3] = this.col.r;
+        colr[i * 3 + 1] = this.col.g;
+        colr[i * 3 + 2] = this.col.b;
+        i++;
+      }
+    }
+    const geo = this.mesh.geometry;
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
+    geo.computeVertexNormals();
+    this.mesh.visible = true;
+  }
+
+  // world point on the crest at offset `u` across the wave
+  crest(front, dir, height, u, out = new THREE.Vector3()) {
+    const x = Math.cos(dir) * front - Math.sin(dir) * u;
+    const z = Math.sin(dir) * front + Math.cos(dir) * u;
+    return out.set(x, Math.max(this.hf.get(x, z), this.water) + height * 0.95, z);
   }
 }

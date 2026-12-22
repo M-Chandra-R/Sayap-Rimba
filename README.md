@@ -34,7 +34,7 @@ npm start          # build + server sekaligus
 
 Variabel lingkungan server: `PORT` (default 7777), `STATIC_DIR` (default `dist/`), `DATA_DIR` (default `data/`, lokasi `leaderboard.json`).
 
-Khusus pengujian: `EVENT_DELAY=5` membuat quick event muncul setiap 5 detik, dan `EVENT_KIND=tempest` atau `EVENT_KIND=lootrain` memaksa satu jenis event. Contoh: `EVENT_DELAY=4 EVENT_KIND=tempest npm run server`.
+Khusus pengujian: `EVENT_DELAY=5` membuat quick event muncul setiap 5 detik, dan `EVENT_KIND=tempest`, `EVENT_KIND=lootrain`, atau `EVENT_KIND=tsunami` memaksa satu jenis event (selama event itu aktif di server tersebut). Contoh: `EVENT_DELAY=4 EVENT_KIND=tempest npm run server`.
 
 Parameter URL:
 
@@ -92,12 +92,13 @@ Burung yang tumbang menjatuhkan amunisi dan satu item acak.
 
 **Quick event**
 
-Selama ronde, server memicu event acak. Event pertama muncul 35–55 detik setelah ronde dimulai, lalu ada jeda 40–70 detik antar-event. Setiap event diumumkan 6 detik sebelumnya di tengah layar, di chat, dan di label bawah info zona.
+Selama ronde, server memicu event acak dari daftar event yang aktif. Saat membuat server, pembuat memilih event mana yang boleh muncul lewat kotak centang (semua tercentang secara default; tanpa centang berarti tanpa quick event). Server permanen selalu memakai semua event. Daftar server menampilkan event yang aktif di tiap server. Event pertama muncul 25–40 detik setelah ronde dimulai, lalu ada jeda 28–50 detik antar-event. Setiap event diumumkan 6 detik sebelumnya di tengah layar, di chat, dan di label bawah info zona.
 
 | Event | Durasi | Efek |
 |---|---|---|
 | Badai Hebat | 26 dtk | Langit gelap, hujan, dan kabut tebal. Angin 10–16 m/s menyeret burung dan arahnya berubah-ubah. Turbulensi mengguncang arah, dongakan, dan kemiringan burung, sehingga bidikan ikut goyah, ditambah hentakan angin acak. Efeknya lebih lemah dekat tanah (sekitar 35%) dan di dalam kanopi. Petir menyambar tiap 1–2 detik di dekat posisi yang dituju burung. Sebelumnya muncul kolom cahaya biru selama 1,5 detik, lalu petir memberi 25 damage dalam radius 9 m. Perisai gelembung menahan petir. |
 | Hujan Loot | 8 dtk | 16 loot acak jatuh di satu titik di dalam zona aman. Titiknya ditandai cincin emas di peta mini sejak peringatan. |
+| Tsunami | 36 dtk | Gelombang setinggi 34 m menyapu seluruh peta dari satu arah mata angin (diumumkan saat peringatan, dengan panah di peta mini). Burung yang berada di dalam gelombang dan kurang dari 34 m di atas tanah terkena 8 damage tiap 0,25 detik dan terdorong searah gelombang. Terbang tinggi untuk selamat, jadi tidak ada yang bisa bertahan di tanah terus. |
 
 **Chat**
 
@@ -176,7 +177,7 @@ src/
   battle.js         klien battle royale: lobi, sinkronisasi, tembak, skill, loot, zona, HUD, penonton
   arsenal.js        senjata, jetpack berapi, tracer, ledakan, loot instanced
   remote.js         burung pemain lain (interpolasi, warna, papan nama + darah)
-  weather.js        visual badai: hujan, kolom peringatan petir, sambaran petir
+  weather.js        visual event: hujan, peringatan dan sambaran petir, gelombang tsunami
   chat.js           log + input chat di dalam pertandingan
   net.js            klien WebSocket
   shared/rules.js   aturan bersama klien & server (senjata, loot, zona, skill)

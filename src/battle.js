@@ -7,7 +7,7 @@ import { Weather } from './weather.js';
 import { Chat } from './chat.js';
 import { foliageUniforms } from './foliage.js';
 import {
-  WEAPONS, WEAPON_IDS, SKILLS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, EVENTS,
+  WEAPONS, WEAPON_IDS, SKILLS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, EVENTS, EVENT_KINDS, tsunamiFront,
 } from './shared/rules.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,6 +16,10 @@ const UP = new THREE.Vector3(0, 1, 0);
 const TRACER = { blaster: 0xffd23f, shotgun: 0xff8a3d, sniper: 0x8ff7ff, minigun: 0xfff07a };
 const FLASH = { blaster: 1, shotgun: 1.8, sniper: 1.5, minigun: 0.9 };
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// compass names for where something comes from (north = -Z, east = +X)
+const COMPASS = ['utara', 'timur laut', 'timur', 'tenggara', 'selatan', 'barat daya', 'barat', 'barat laut'];
+const compassOf = (vx, vz) => COMPASS[((Math.round(Math.atan2(vx, -vz) / (Math.PI / 4)) % 8) + 8) % 8];
+const eventNames = (list) => list.map((k) => EVENTS[k].name).join(', ');
 const PHASE_LABEL = { waiting: 'Menunggu pemain', countdown: 'Bersiap', playing: 'Bertarung', ended: 'Ronde selesai' };
 
 const ZONE_VERT = /* glsl */ `
@@ -97,7 +101,7 @@ export class Battle {
     this.scene.add(this.zoneWall);
     this.zoneR = 0;
 
-    this.weather = new Weather(this.scene);
+    this.weather = new Weather(this.scene, this.hf, this.world);
     this.chat = new Chat({
       onSend: (text) => this.net?.send({ t: 'chat', text }),
       onClose: (sent) => {
@@ -162,7 +166,11 @@ export class Battle {
       this.disconnect();
       this.onExit?.();
     });
-    $('btn-create').addEventListener('click', () => this.net?.send({ t: 'create', name: $('room-name').value }));
+    $('btn-create').addEventListener('click', () => {
+      // quick events the new server may roll (all ticked by default)
+      const events = [...document.querySelectorAll('#create-events input:checked')].map((i) => i.value);
+      this.net?.send({ t: 'create', name: $('room-name').value, events });
+    });
     $('btn-refresh').addEventListener('click', () => this.net?.send({ t: 'rooms' }));
     $('room-list').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-room]');
@@ -212,7 +220,8 @@ export class Battle {
     const phase = { waiting: 'Menunggu', countdown: 'Mulai sebentar lagi', playing: 'Sedang bertarung', ended: 'Selesai' };
     $('room-list').innerHTML = m.rooms.map((r) => `
       <div class="room">
-        <div><b>${esc(r.name)}</b><span class="muted">${r.players ? `Host: ${esc(r.host)} · ${phase[r.phase] ?? r.phase}` : 'Kosong, jadilah host pertama'}</span></div>
+        <div><b>${esc(r.name)}</b><span class="muted">${r.players ? `Host: ${esc(r.host)} · ${phase[r.phase] ?? r.phase}` : 'Kosong, jadilah host pertama'}</span>
+          <span class="room-events">${r.events?.length ? `Event: ${esc(eventNames(r.events))}` : 'Tanpa quick event'}</span></div>
         <span class="count">${r.players}/${r.max}</span>
         <button data-room="${r.id}" ${r.players >= r.max ? 'disabled' : ''} class="primary">Gabung</button>
       </div>`).join('') || '<p class="muted">Belum ada server.</p>';
@@ -341,6 +350,8 @@ export class Battle {
     if (!this.alive) this.startSpectating(null, 'Kamu menonton pemain lain sampai ronde berikutnya dimulai.', 'Ronde sedang berjalan');
     this.hud.toast(`Masuk ke ${m.room.name}`, 2);
     this.chat.system(`Selamat datang di ${m.room.name}. Tekan T untuk chat.`);
+    this.roomEvents = m.events ?? EVENT_KINDS;
+    this.chat.system(this.roomEvents.length ? `Quick event aktif: ${eventNames(this.roomEvents)}.` : 'Quick event dimatikan di server ini.');
     if (m.event) this.onEvent(m.event);
   }
 
@@ -368,6 +379,7 @@ export class Battle {
     this.weather.clear();
     this.sky.setStorm(0);
     this.audio.setStorm(0);
+    this.audio.setRoar(0);
     foliageUniforms.uWind.value = 1;
     this.setupLocalBird(false);
   }
@@ -642,7 +654,7 @@ export class Battle {
       if (prev?.kind === 'tempest') {
         this.flashCenter('Badai reda. Langit kembali tenang', 2.5);
         this.chat.system('Badai Hebat sudah reda.');
-      }
+      } else if (prev?.kind === 'tsunami') this.chat.system('Tsunami sudah lewat. Aman untuk mendarat lagi.');
       return;
     }
     this.eventEnds = performance.now() + ev.left * 1000;
@@ -660,6 +672,14 @@ export class Battle {
         this.flashCenter(`HUJAN LOOT dalam ${Math.ceil(ev.left)} detik! Cek tanda emas di peta`, 3);
         this.chat.system('Hujan Loot! Peti-peti akan jatuh di titik emas pada peta mini.');
       } else this.flashCenter('Loot berjatuhan dari langit!', 2);
+    } else if (ev.kind === 'tsunami') {
+      // the wave travels along dir, so it comes from the opposite side
+      const from = compassOf(-Math.cos(ev.dir), -Math.sin(ev.dir));
+      if (ev.state === 'warn') {
+        this.flashCenter(`AWAS! TSUNAMI dari arah ${from} dalam ${Math.ceil(ev.left)} detik. TERBANG TINGGI!`, 3.5);
+        this.chat.system(`Tsunami datang dari arah ${from}! Ombak setinggi ${EVENTS.tsunami.height} m menyapu seluruh peta. Jangan diam di tanah, terbanglah tinggi.`);
+        this.audio.thunder(400, 0);
+      } else this.flashCenter('TSUNAMI! Naik, naik, NAIK!', 2.5);
     }
   }
 
@@ -745,6 +765,57 @@ export class Battle {
     this.sky.setStorm(s);
     this.audio.setStorm(s);
     foliageUniforms.uWind.value = 1 + 2.2 * s * gust; // trees and grass thrash in the storm
+    this.updateTsunami(dt, t);
+  }
+
+  // crest position follows the server's clock (event start + elapsed), so everyone sees the same wave
+  tsunamiState() {
+    const ev = this.event;
+    if (ev?.kind !== 'tsunami' || ev.state !== 'on' || this.phase !== 'playing') return null;
+    const def = EVENTS.tsunami;
+    const elapsed = def.dur - Math.max(0, (this.eventEnds - performance.now()) / 1000);
+    return { front: tsunamiFront(elapsed), dir: ev.dir, dx: Math.cos(ev.dir), dz: Math.sin(ev.dir) };
+  }
+
+  updateTsunami(dt, t) {
+    const w = this.tsunamiState();
+    if (!w) {
+      this.weather.wave.hide();
+      this.audio.setRoar(0);
+      return;
+    }
+    const def = EVENTS.tsunami;
+    this.weather.wave.update(w.front, w.dir, def.height, t);
+    const cam = this.camera.position;
+    // roar grows as the crest closes in (distance along the travel axis)
+    const gap = Math.abs(cam.x * w.dx + cam.z * w.dz - w.front);
+    this.audio.setRoar(Math.max(0, 1 - gap / 260));
+    // spray along the crest near the camera
+    const across = -cam.x * w.dz + cam.z * w.dx;
+    for (let i = 0; i < 4; i++) {
+      if (gap > 220) break;
+      const p = this.weather.wave.crest(w.front, w.dir, def.height, across + (Math.random() - 0.5) * 160);
+      const v = new THREE.Vector3(w.dx * 14, 6 + Math.random() * 6, w.dz * 14).add(new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6));
+      this.smoke.spawn(p, v, { life: 1.4, size: 3 + Math.random() * 3, color: [0.9, 0.95, 1], alpha: 0.55, gravity: 6, drag: 0.8 });
+    }
+    // caught by the wave: shoved along with it, tumbled, splashed (the server deals the damage)
+    const b = this.bird;
+    if (!this.alive) return;
+    const d = b.pos.x * w.dx + b.pos.z * w.dz - w.front;
+    const ground = Math.max(this.hf.get(b.pos.x, b.pos.z), this.world.waterLevel);
+    if (d > def.band[0] && d < def.band[1] && b.pos.y < ground + def.height) {
+      this.waveHitT = (this.waveHitT ?? 0) - dt;
+      if (this.waveHitT <= 0) {
+        this.waveHitT = 0.4;
+        b.knock(new THREE.Vector3(w.dx * 20, 11, w.dz * 20));
+        b.roll += (Math.random() - 0.5) * 1.5;
+        for (let i = 0; i < 14; i++) {
+          const v = new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 8, (Math.random() - 0.5) * 10);
+          this.fx.splash.spawn(b.pos, v, { life: 0.9, size: 0.6 + Math.random() * 0.6, color: [0.85, 0.93, 1], alpha: 0.85, gravity: 12, drag: 0.4 });
+        }
+        this.audio.splash(1);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- helpers
@@ -1207,6 +1278,31 @@ export class Battle {
       g.beginPath();
       g.arc(x, y, 3, 0, Math.PI * 2);
       g.fill();
+    }
+    const tw = this.tsunamiState();
+    if (tw) {
+      const half = 600;
+      const a = toMap({ x: tw.dx * tw.front - tw.dz * half, z: tw.dz * tw.front + tw.dx * half });
+      const b = toMap({ x: tw.dx * tw.front + tw.dz * half, z: tw.dz * tw.front - tw.dx * half });
+      g.strokeStyle = 'rgba(80, 190, 255, 0.95)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(a[0], a[1]);
+      g.lineTo(b[0], b[1]);
+      g.stroke();
+    } else if (ev?.kind === 'tsunami' && ev.state === 'warn' && this.phase === 'playing') {
+      // dashed line from the side it will come from, ending at the player
+      const me = this.alive ? this.bird.pos : this.camera.position;
+      const c = toMap(me);
+      const tail = toMap({ x: me.x - Math.cos(ev.dir) * 140, z: me.z - Math.sin(ev.dir) * 140 });
+      g.strokeStyle = 'rgba(80, 190, 255, 0.9)';
+      g.lineWidth = 3;
+      g.setLineDash([6, 4]);
+      g.beginPath();
+      g.moveTo(tail[0], tail[1]);
+      g.lineTo(c[0], c[1]);
+      g.stroke();
+      g.setLineDash([]);
     }
     for (const w of this.weather.warnings.values()) {
       const [x, y] = toMap(w.p);

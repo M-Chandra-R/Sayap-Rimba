@@ -1,6 +1,6 @@
 import {
   WEAPONS, WEAPON_IDS, MAX, START, ARMOR_ABSORB, SKILLS, LOOT, PICKUP_RADIUS, ZONE, PHASE_TIME, WORLD_LIMIT,
-  HIT_RADIUS, MIN_PLAYERS_AUTO, MAX_PLAYERS, KILL_VERBS, TAUNTS, PLAYER_COLORS, FLAG, EVENTS, CHAT, clampNum,
+  HIT_RADIUS, MIN_PLAYERS_AUTO, MAX_PLAYERS, KILL_VERBS, TAUNTS, PLAYER_COLORS, FLAG, EVENTS, EVENT_KINDS, CHAT, tsunamiFront, clampNum,
 } from '../src/shared/rules.js';
 
 const now = () => performance.now();
@@ -10,7 +10,7 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const vec = (a) => (Array.isArray(a) && a.length === 3 && a.every(finite) ? { x: a[0], y: a[1], z: a[2] } : null);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const r2 = (v) => Math.round(v * 100) / 100;
-// testing knobs: EVENT_DELAY=5 starts quick events every 5 s, EVENT_KIND=tempest|lootrain forces one kind
+// testing knobs: EVENT_DELAY=5 starts quick events every 5 s, EVENT_KIND=tempest|lootrain|tsunami forces one kind
 const EVENT_DELAY = Number(process.env.EVENT_DELAY) || 0;
 const EVENT_KIND = EVENTS[process.env.EVENT_KIND] ? process.env.EVENT_KIND : null;
 
@@ -19,13 +19,14 @@ const EVENT_KIND = EVENTS[process.env.EVENT_KIND] ? process.env.EVENT_KIND : nul
  * loot, the storm and all damage; clients own their own flight and just report where they are.
  */
 export class Room {
-  constructor({ id, name, hf, world, board, persistent = false }) {
+  constructor({ id, name, hf, world, board, persistent = false, events = EVENT_KINDS }) {
     this.id = id;
     this.name = name;
     this.hf = hf;
     this.world = world;
     this.board = board;
     this.persistent = persistent;
+    this.events = EVENT_KINDS.filter((k) => events.includes(k)); // quick events this room may roll
     this.players = new Map();
     this.hostId = null;
     this.phase = 'waiting';
@@ -46,7 +47,7 @@ export class Room {
   // ---------------------------------------------------------------- membership
   summary() {
     const host = this.players.get(this.hostId);
-    return { id: this.id, name: this.name, players: this.players.size, max: MAX_PLAYERS, phase: this.phase, host: host?.name ?? '-' };
+    return { id: this.id, name: this.name, players: this.players.size, max: MAX_PLAYERS, phase: this.phase, host: host?.name ?? '-', events: this.events };
   }
 
   get full() {
@@ -82,6 +83,7 @@ export class Room {
       players: [...this.players.values()].map((p) => this.pubInfo(p)),
       pickups: [...this.pickups.values()],
       event: this.eventInfo(),
+      events: this.events,
     });
     this.broadcast({ t: 'pjoin', ...this.pubInfo(c) }, c);
     this.sendInv(c);
@@ -469,13 +471,17 @@ export class Room {
 
   // ---------------------------------------------------------------- quick events
   scheduleEvent(first) {
+    if (!this.events.length) {
+      this.nextEvent = 0; // quick events switched off for this room
+      return;
+    }
     const [a, b] = first ? EVENTS.first : EVENTS.gap;
     this.nextEvent = now() + (EVENT_DELAY || rand(a, b)) * 1000;
   }
 
   pickEventKind() {
-    if (EVENT_KIND) return EVENT_KIND;
-    const kinds = ['tempest', 'lootrain'];
+    if (EVENT_KIND && this.events.includes(EVENT_KIND)) return EVENT_KIND;
+    const kinds = this.events;
     let r = Math.random() * kinds.reduce((s, k) => s + EVENTS[k].weight, 0);
     return kinds.find((k) => (r -= EVENTS[k].weight) < 0) ?? kinds[0];
   }
@@ -487,6 +493,9 @@ export class Room {
       ev.dir = rand(0, Math.PI * 2);
       ev.wind = rand(def.wind[0], def.wind[1]);
       ev.nextBolt = 0;
+    } else if (kind === 'tsunami') {
+      ev.dir = rand(0, Math.PI * 2);
+      ev.tick = 0;
     } else {
       // somewhere inside the safe circle so it is worth racing to
       const z = this.zone ?? { cx: 0, cz: 0, r: WORLD_LIMIT };
@@ -512,6 +521,7 @@ export class Room {
     if (!ev) return null;
     const info = { kind: ev.kind, state: ev.state, left: r2(Math.max(0, (ev.at - now()) / 1000)) };
     if (ev.kind === 'tempest') Object.assign(info, { dir: r2(ev.dir), wind: r2(ev.wind) });
+    else if (ev.kind === 'tsunami') Object.assign(info, { dir: r2(ev.dir) });
     else Object.assign(info, { x: r2(ev.x), z: r2(ev.z) });
     return info;
   }
@@ -526,12 +536,14 @@ export class Room {
     if (ev.state === 'warn') {
       if (t < ev.at) return;
       ev.state = 'on';
+      ev.start = t;
       ev.at = t + EVENTS[ev.kind].dur * 1000;
       this.broadcast({ t: 'event', ev: this.eventInfo() });
       if (ev.kind === 'lootrain') this.dropLoot(ev);
       return;
     }
     if (ev.kind === 'tempest') this.updateBolts(ev, t);
+    if (ev.kind === 'tsunami') this.updateTsunami(ev, t);
     if (t >= ev.at) this.stopEvent();
   }
 
@@ -563,6 +575,23 @@ export class Room {
       }
       return false;
     });
+  }
+
+  // the crest hurts every bird flying (or sitting) too low as it rolls past
+  updateTsunami(ev, t) {
+    const def = EVENTS.tsunami;
+    if (t - ev.tick < def.tick * 1000) return;
+    ev.tick = t;
+    const front = tsunamiFront((t - ev.start) / 1000);
+    const dx = Math.cos(ev.dir);
+    const dz = Math.sin(ev.dir);
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      const d = p.p.x * dx + p.p.z * dz - front;
+      if (d < def.band[0] || d > def.band[1]) continue;
+      if (p.p.y > this.groundAt(p.p.x, p.p.z) + def.height) continue;
+      this.damage(p, def.dmg, null, 'tsunami');
+    }
   }
 
   dropLoot(ev) {
