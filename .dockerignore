@@ -1,0 +1,14 @@
+node_modules
+dist
+dist*
+blender
+shots
+data
+tools
+*.blend
+*.blend1
+*.log
+.git
+.vscode
+.claude
+README.md

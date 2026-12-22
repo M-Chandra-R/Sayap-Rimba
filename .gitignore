@@ -1,0 +1,9 @@
+node_modules
+dist
+dist*/
+shots
+data/
+__pycache__/
+*.pyc
+blender/contact.png
+blender/*.blend1

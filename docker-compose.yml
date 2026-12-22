@@ -1,0 +1,13 @@
+services:
+  sayap-rimba:
+    build: .
+    image: sayap-rimba:latest
+    container_name: sayap-rimba
+    ports:
+      - "7777:7777"
+    volumes:
+      - leaderboard:/data
+    restart: unless-stopped
+
+volumes:
+  leaderboard:

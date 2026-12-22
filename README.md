@@ -1,1 +1,212 @@
-# Sayap-Rimba
+# Rimba — simulasi burung di hutan hujan
+
+Game petualangan berbasis Three.js. Pemain terbang sebagai burung di hutan rimba, sendirian atau dalam battle royale online di jaringan lokal. Semua aset (terrain, pohon, batu, burung, item, senjata, jetpack, loot) dan teksturnya dibuat secara prosedural di Blender lalu diekspor ke GLB.
+
+## Menjalankan
+
+### Server multiplayer (Docker)
+
+```bash
+docker compose up -d --build     # build client + jalankan server game
+docker compose logs -f           # lihat log (pemain masuk/keluar)
+docker compose down              # hentikan
+```
+
+Buka `http://<IP-PC-server>:7777` dari perangkat mana pun di jaringan yang sama (contoh: `http://192.168.30.204:7777`). Satu container melayani file game dan WebSocket `/ws` di port 7777. Port 8080 tidak dipakai karena sudah terpakai ERPNext di mesin ini.
+
+Leaderboard disimpan di volume Docker `3d-game_leaderboard`, jadi tetap ada setelah container di-restart. Untuk mereset: `docker compose down && docker volume rm 3d-game_leaderboard`.
+
+Jika klien lain tidak bisa membuka halaman, izinkan port 7777 di Windows Firewall:
+
+```powershell
+New-NetFirewallRule -DisplayName "Sayap Rimba 7777" -Direction Inbound -Protocol TCP -LocalPort 7777 -Action Allow
+```
+
+### Tanpa Docker
+
+```bash
+npm install
+npm run dev        # http://localhost:5173 (mode solo; /ws diteruskan ke server di port 7777)
+npm run dev:lan    # sama, bisa diakses perangkat lain di jaringan lokal (http://<IP-PC>:5173)
+npm run server     # server multiplayer di port 7777 (memakai dist/, jadi build dulu)
+npm start          # build + server sekaligus
+```
+
+Variabel lingkungan server: `PORT` (default 7777), `STATIC_DIR` (default `dist/`), `DATA_DIR` (default `data/`, lokasi `leaderboard.json`).
+
+Parameter URL:
+
+| Parameter | Fungsi |
+|---|---|
+| `?q=low` / `?q=medium` / `?q=high` | Kualitas grafis (bisa juga diatur di menu Opsi) |
+| `?auto=adventure` / `?auto=free` | Langsung mulai tanpa menu |
+| `?auto=br&name=Nama&room=r1` | Langsung login dan masuk ke server `r1` |
+| `?debug` | Mengekspos `window.__game` di build produksi |
+
+## Mode
+
+- **Petualangan**: kumpulkan 12 bulu emas yang tersebar di seluruh peta, lalu kembali ke sarang di dataran tinggi dekat air terjun. Stamina berkurang saat mengepak atau menukik dan terisi lagi saat meluncur. Setiap bulu emas menambah stamina.
+- **Jelajah Bebas**: stamina tak terbatas, nitro tak terbatas, tanpa misi, dan kecepatan bisa diubah dengan `[` / `]`.
+- **Battle Royale Online**: lihat bagian berikut.
+
+## Battle Royale Online
+
+Burung-burung berukuran besar memegang senjata yang lebih besar lagi dan terbang dengan jetpack. Pemain terakhir yang masih terbang menang.
+
+**Alur**
+
+1. Masukkan username (2–16 huruf).
+2. Pilih server di daftar, atau buat server baru. Ada dua server permanen: *Hutan Utama* dan *Lembah Air Terjun*.
+3. Selama menunggu, pemain bebas latihan terbang. Tembakan belum memberi damage.
+4. Saat ada 2 pemain atau lebih, hitung mundur 15 detik berjalan otomatis. Host juga bisa menekan Enter untuk mulai dalam 4 detik.
+5. Semua pemain diterjunkan di sekitar zona. Kumpulkan loot (ditandai pilar cahaya berwarna), lalu bertarung.
+6. Badai ungu menyusut dalam 5 fase. Berada di luar zona mengurangi darah setiap detik.
+7. Pemain yang tumbang menonton pemain lain (A/D untuk ganti). Setelah ronde selesai, muncul hasil ronde dan papan peringkat global, lalu ronde baru dimulai.
+
+Pemain yang masuk di tengah ronde menonton sampai ronde berikutnya. Ronde yang dimainkan sendirian tidak dihitung sebagai kemenangan di leaderboard.
+
+**Senjata**
+
+| Slot | Senjata | Karakter |
+|---|---|---|
+| 1 | Pelontar Biji | Senjata awal, tembakan cepat, akurat |
+| 2 | Sapu Jagat | Shotgun 9 peluru, kuat di jarak dekat |
+| 3 | Penusuk Langit | Sniper 78 damage, bisa dibidik dengan klik kanan |
+| 4 | Gergaji Hujan | Minigun 22 tembakan/detik, perlu berputar dulu |
+
+**Loot dan skill**
+
+| Loot | Isi |
+|---|---|
+| Peti Amunisi (kuning) | +300 amunisi (mulai dengan 400, maksimal 1500) |
+| Helm Baja (biru) | +50 armor; armor menyerap 70% damage |
+| Jeriken Nitro (oranye) | +60 bahan bakar jetpack |
+| Telur Bom | +2 telur. Q: lempar, meledak saat kena tanah/burung (radius 10 m) |
+| Perisai Gelembung | E: kebal 4,5 detik |
+| Cacing Sehat | R: +55 darah |
+| Senjata (ungu) | Senjata baru + amunisinya |
+
+Burung yang tumbang menjatuhkan amunisi dan satu item acak.
+
+**Arsitektur**
+
+Server ([server/](server/)) memegang darah, inventori, loot, zona, damage, telur, dan leaderboard. Klien mengirim posisi 20×/detik dan arah tembakan (*hitscan* dari kamera). Server lalu menghitung siapa yang terkena, termasuk pengecekan terhalang terrain. Posisi pemain lain diinterpolasi dengan jeda 110 ms. Aturan bersama ada di [src/shared/rules.js](src/shared/rules.js).
+
+Uji tanpa browser: `node tools/bots.mjs 3 ws://localhost:7777/ws r1 45`. Perintah ini menjalankan 3 bot yang masuk, saling tembak, dan menyelesaikan satu ronde. Uji dengan dua browser sungguhan: `node tools/mptest.mjs http://localhost:7777`.
+
+## Kontrol
+
+| Tombol | Aksi |
+|---|---|
+| W | Kepak sayap (menambah kecepatan) |
+| S | Rem / mengerem udara |
+| A / D, ← / → | Belok |
+| ↑ / ↓ | Menunduk / mendongak |
+| Spasi | Naik; di darat: lepas landas |
+| Shift | Nitro jetpack (bahan bakar terisi lagi perlahan setelah 1,2 detik tidak dipakai) |
+| Z | Menukik |
+| C | Turun; untuk mendarat, melambat di dekat tanah |
+| Mouse | Arah pandang (klik layar untuk mengunci kursor) |
+| V | Kamera orang pertama / ketiga |
+| T | Ganti waktu: Pagi, Siang, Sore, Senja (solo saja) |
+| M | Peta mini |
+| H | Bantuan |
+| P | Mode foto (HUD disembunyikan) |
+| R | Kembali ke titik awal (solo); makan cacing (battle) |
+| Esc | Jeda (di battle, pertandingan tetap berjalan) |
+
+Di darat, W/A/S/D dipakai untuk berjalan.
+
+Tambahan di Battle Royale:
+
+| Tombol | Aksi |
+|---|---|
+| Klik kiri / F | Tembak |
+| Klik kanan | Bidik teropong (Penusuk Langit) |
+| 1–4 / scroll | Ganti senjata |
+| Q / E / R | Telur bom / perisai gelembung / cacing sehat |
+| G | Ejek lawan (gelembung teks di atas kepala) |
+| Tab | Papan skor |
+| Enter | Host: mulai ronde sekarang |
+
+## Struktur
+
+```
+blender/            skrip Python Blender (sumber semua aset)
+  texgen.py         tekstur prosedural (kulit kayu, tanah, lumut, batu, lumpur, air, atlas daun, bulu)
+  common.py         material, builder geometri, ekspor GLB
+  flora.py          pohon raksasa/sedang/kanopi, palem, pakis, semak, talas, kayu tumbang, batu
+  terrain.py        terrain 800 m (danau, sungai, dataran tinggi, air terjun, pegunungan)
+  bird.py           burung (sayap bersegmen), bulu emas, sarang
+  weapons.py        4 senjata kartun, jetpack, model loot → weapons.glb
+  lod.py            LOD1/LOD2 untuk pohon, tanaman, batu (decimate bark + menipiskan kartu daun) → lods.glb
+  build_all.py      menjalankan semua skrip di atas secara berurutan
+public/assets/      file GLB + heightmap (terrain_height.bin) + world.json
+public/textures/    tekstur terrain dan normal map air
+src/
+  main.js           renderer, loading, state game, loop utama
+  bird.js           fisika terbang/jalan, animasi sayap, kamera
+  terrain.js        shader splat terrain (triplanar untuk batu, efek basah, bayangan kanopi)
+  vegetation.js     penempatan vegetasi, tabrakan
+  culling.js        culling per instance (frustum, jarak, oklusi terrain) + pemilihan LOD
+  post.js           color grading + sharpening
+  foliage.js        patch shader daun (angin, translusensi)
+  water.js          danau reflektif (Water.js), sungai, air terjun, kabut air
+  sky.js            langit, matahari, bayangan, kabut, preset waktu
+  adventure.js      bulu emas, sarang, kondisi menang
+  hud.js            kompas, penanda target, peta mini
+  audio.js          suara prosedural (WebAudio)
+  particles.js      partikel (percikan, daun, kunang-kunang)
+  battle.js         klien battle royale: lobi, sinkronisasi, tembak, skill, loot, zona, HUD, penonton
+  arsenal.js        senjata, jetpack berapi, tracer, ledakan, loot instanced
+  remote.js         burung pemain lain (interpolasi, warna, papan nama + darah)
+  net.js            klien WebSocket
+  shared/rules.js   aturan bersama klien & server (senjata, loot, zona, skill)
+server/
+  index.js          HTTP statis + WebSocket /ws, daftar server (lobi)
+  room.js           satu pertandingan: fase ronde, hitscan, damage, loot, zona, telur
+  leaderboard.js    papan peringkat (JSON di DATA_DIR)
+Dockerfile, docker-compose.yml
+tools/              skrip puppeteer (screenshot, uji fisika, uji multiplayer) + bot WebSocket
+```
+
+## Membuat ulang aset
+
+Buka Blender (diuji dengan 5.3), lalu jalankan:
+
+```bash
+blender --background --python blender/build_all.py
+```
+
+Bisa juga dari konsol Python Blender:
+
+```python
+import runpy
+runpy.run_path(r"<path>/3d-game/blender/build_all.py")
+```
+
+Prosesnya sekitar 1 menit (atlas daun paling lama). Skrip menulis ulang `public/assets/*.glb`, `terrain_height.bin`, `world.json`, dan tekstur di `public/textures/`.
+
+## Optimasi rendering
+
+| Teknik | Implementasi |
+|---|---|
+| Frustum culling | Per instance tanaman, dicek terhadap sudut pandang horizontal kamera ([src/culling.js](src/culling.js)). Kamera refleksi memakai arah yang sama sehingga hasilnya tetap valid. Terrain dipecah menjadi 4×4 chunk agar kamera utama, shadow, dan refleksi masing-masing membuang chunk di luar pandangan. |
+| Distance culling | Tanaman kecil hilang setelah 170–190 m. Pohon dan batu hilang di jarak tempat kabut sudah menutupi ~98,5%, sehingga jaraknya mengikuti waktu (Senja lebih pendek). |
+| Occlusion culling | Pohon di balik bukit/gunung (jarak > 140 m) dibuang. Pengecekan memakai garis pandang ke grid tinggi *minimum* terrain (konservatif) dan disebar 700 tes per frame. Terrain dan langit digambar setelah pohon supaya early-z melewati piksel yang tertutup. |
+| Backface culling | Batang, kayu, dan batu memakai `FrontSide`. Daun tetap dua sisi. |
+| LOD | 3 level untuk pohon, batu, dan kayu; 2 level untuk tanaman kecil. Dibuat di Blender ([blender/lod.py](blender/lod.py)), dengan histeresis 4 m agar tidak berkedip. |
+| Culling per pass | Tanaman kecil tidak ikut refleksi air (layer 1). Pohon di luar pandangan yang masih dalam jangkauan bayangan dirender hanya ke shadow map sebagai proxy (layer 2), sehingga bayangan tetap lengkap. Pass refleksi dilewati jika tidak ada petak air di layar. |
+
+Culling hanya dihitung ulang saat kamera bergerak, dengan biaya sekitar 0,3 ms CPU untuk ~5.300 instance.
+
+Chunk loading / world streaming tidak dipakai. Peta hanya 800 m dan semua aset sekitar 15 MB, jadi semuanya muat di memori. Streaming hanya menghemat memori dan waktu muat, tidak menaikkan FPS. Efek yang mirip (hanya bagian di sekitar pemain yang diproses GPU) sudah tercapai lewat culling di atas.
+
+## Catatan performa
+
+Di GPU terintegrasi (Intel Arc), kualitas `medium` berjalan sekitar 55–60 fps (sebelum optimasi 43 fps). Segitiga per frame turun dari 5,8 juta menjadi 1,3–1,7 juta.
+
+- **Semua kualitas**: color grading (kontras dan saturasi) dihitung di dalam tone mapping ([src/post.js](src/post.js)), jadi tidak ada pass tambahan.
+- **`low`**: kepadatan vegetasi, resolusi refleksi, dan resolusi bayangan (2048 px) dikurangi, MSAA dimatikan.
+- **`medium`**: bayangan 4096 px.
+- **`high`**: refleksi 1024 px, render ke target HDR dengan MSAA, lalu pass sharpening dan vignette. Mode ini lebih berat untuk GPU terintegrasi.
