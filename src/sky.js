@@ -20,8 +20,12 @@ const STORM_FOG = new THREE.Color(0.11, 0.12, 0.15);
 const FLASH_FOG = new THREE.Color(0.75, 0.8, 0.95);
 
 export class SkySystem {
-  constructor(renderer, scene, quality) {
+  constructor(renderer, scene, prof) {
     this.renderer = renderer;
+    // lower tiers redraw the shadow map every other frame
+    this.shadowEvery = prof.shadowEvery ?? 1;
+    this.shadowFrame = 0;
+    renderer.shadowMap.autoUpdate = this.shadowEvery === 1;
     this.scene = scene;
     this.sky = new Sky();
     this.sky.scale.setScalar(5000);
@@ -44,11 +48,11 @@ export class SkySystem {
     scene.add(this.sky);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
-    const sm = { low: 2048, medium: 4096, high: 4096 }[quality] ?? 4096;
+    const sm = prof.shadowMap ?? 4096;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(sm, sm);
     const sc = this.sun.shadow.camera;
-    this.shadowExtent = 95;
+    this.shadowExtent = prof.shadowExtent ?? 95;
     sc.left = -this.shadowExtent;
     sc.right = this.shadowExtent;
     sc.top = this.shadowExtent;
@@ -198,6 +202,11 @@ export class SkySystem {
     }
     this.applyStorm(dt);
     this.sky.material.uniforms.time.value += dt;
+    if (this.shadowEvery > 1) {
+      // the map and the light only move together, so a skipped frame reuses a consistent pair
+      if (this.shadowFrame++ % this.shadowEvery) return;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     // shadow frustum follows the player, snapped to texels to avoid shimmering
     const texel = (this.shadowExtent * 2) / this.sun.shadow.mapSize.x;
     const fx = Math.round(focus.x / texel) * texel;

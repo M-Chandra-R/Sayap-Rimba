@@ -3,15 +3,11 @@ import { mulberry32, SpatialHash } from './util.js';
 import { patchFoliage, foliageUniforms } from './foliage.js';
 import { CullingSystem, InstanceSet, LAYER } from './culling.js';
 
-const DENSITY = { low: 0.45, medium: 0.75, high: 1.0 };
-// grass clumps kept around the camera, and the side of the square they cover (metres)
-const GRASS = { low: { count: 12000, size: 84 }, medium: { count: 32000, size: 124 }, high: { count: 48000, size: 144 } };
 // LOD switch distances in metres (LOD0 below the first, LOD1 below the second, LOD2 beyond)
 const LOD_DIST = {
   giant: [90, 230], mid: [65, 170], canopy: [55, 150], palm: [60, 160],
   bush: [30], fern: [28], taro: [30], log: [45, 120], rock: [50, 140],
 };
-const LOD_SCALE = { low: 0.7, medium: 1.0, high: 1.35 };
 
 // Placement recipes. rule() returns a probability in 0..1 for a candidate spot.
 function recipes(hf, plateauH) {
@@ -73,15 +69,16 @@ function recipes(hf, plateauH) {
 }
 
 export class Vegetation {
-  constructor(scene, hf, canopy, quality, plateauH) {
+  // prof: the render profile from perf.js (density, LOD scale, grass budget, shadow box)
+  constructor(scene, hf, canopy, prof, plateauH) {
     this.scene = scene;
     this.hf = hf;
     this.canopy = canopy;
-    this.density = DENSITY[quality] ?? 0.75;
-    this.msaa = quality !== 'low';
-    this.lodScale = LOD_SCALE[quality] ?? 1;
+    this.density = prof.vegDensity;
+    this.msaa = prof.msaa || prof.tier === 'high'; // alpha-to-coverage needs MSAA
+    this.lodScale = prof.lodScale;
     this.plateauH = plateauH;
-    this.culling = new CullingSystem(hf);
+    this.culling = new CullingSystem(hf, prof.shadowExtent * Math.SQRT2);
     this.trunks = new SpatialHash(20);
     this.rocks = new SpatialHash(20);
     this.crowns = new SpatialHash(30);
@@ -89,7 +86,7 @@ export class Vegetation {
     this.group = new THREE.Group();
     this.group.name = 'vegetation';
     scene.add(this.group);
-    this.grassCfg = GRASS[quality] ?? GRASS.medium;
+    this.grassCfg = prof.grass; // clumps kept around the camera, the side of their square (m), blades per clump
   }
 
   // Pull the meshes of each named Blender object (multi-material objects come as a Group)
@@ -348,35 +345,30 @@ const GRASS_FRAG = /* glsl */ `
   vec3 gTip = mix(vec3(0.13, 0.25, 0.05), vec3(0.24, 0.26, 0.07), vHue * 0.6);
   diffuseColor.rgb = mix(gRoot, gTip, smoothstep(0.0, 1.0, vTip)) * (1.0 - 0.45 * vShade) * (0.85 + 0.3 * vHue);`;
 
+const GRASS_TILES = 4; // the wrap square is drawn as 4x4 tiles so the ones behind the camera can be skipped
+
 /**
- * Dense grass carpet around the camera: one instanced draw of grass clumps placed on the
- * heightfield in the vertex shader. Clumps wrap around a square that follows the camera,
- * thin out under the canopy, and skip water, cliffs and the plateau stream.
+ * Dense grass carpet around the camera: instanced grass clumps placed on the heightfield in
+ * the vertex shader. Clumps wrap around a square that follows the camera, thin out under the
+ * canopy, and skip water, cliffs and the plateau stream.
  */
 class GrassField {
-  constructor(hf, canopy, plateauH, stream, { count, size }) {
+  constructor(hf, canopy, plateauH, stream, { count, size, blades = 7 }) {
     this.hf = hf;
     this.size = size;
-    const geo = new THREE.InstancedBufferGeometry();
-    const blade = GrassField.clump();
-    geo.setAttribute('position', blade.position);
-    geo.setAttribute('normal', blade.normal);
-    geo.setAttribute('aTip', blade.tip);
-    geo.setIndex(blade.index);
-    // jittered grid so the carpet has no gaps or clusters
+    const blade = GrassField.clump(blades);
+    // jittered grid so the carpet has no gaps or clusters; each clump goes to the tile it sits in
     const side = Math.ceil(Math.sqrt(count));
     const cell = size / side;
+    const T = GRASS_TILES;
     const R = mulberry32(777);
-    const data = new Float32Array(side * side * 4);
+    const perTile = Array.from({ length: T * T }, () => []);
     for (let i = 0; i < side * side; i++) {
-      data[i * 4] = ((i % side) + R()) * cell;
-      data[i * 4 + 1] = (Math.floor(i / side) + R()) * cell;
-      data[i * 4 + 2] = R() * Math.PI * 2;
-      data[i * 4 + 3] = 0.7 + R() * 0.65;
+      const x = ((i % side) + R()) * cell;
+      const z = (Math.floor(i / side) + R()) * cell;
+      const t = Math.min(T - 1, Math.floor((z / size) * T)) * T + Math.min(T - 1, Math.floor((x / size) * T));
+      perTile[t].push(x, z, R() * Math.PI * 2, 0.7 + R() * 0.65);
     }
-    geo.setAttribute('aClump', new THREE.InstancedBufferAttribute(data, 4));
-    geo.instanceCount = side * side;
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
 
     this.uniforms = {
       uGround: { value: GrassField.groundTexture(hf, canopy, plateauH, stream) },
@@ -395,21 +387,39 @@ class GrassField {
         .replace('#include <color_fragment>', GRASS_FRAG);
     };
     mat.customProgramCacheKey = () => 'grass-field';
-    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh = new THREE.Group();
     this.mesh.name = 'grass';
-    this.mesh.frustumCulled = false;
-    this.mesh.receiveShadow = true;
-    this.mesh.layers.set(LAYER.MAIN_ONLY); // not in the water reflection
+    this.tiles = perTile.map((data, t) => {
+      const geo = new THREE.InstancedBufferGeometry();
+      geo.setAttribute('position', blade.position);
+      geo.setAttribute('normal', blade.normal);
+      geo.setAttribute('aTip', blade.tip);
+      geo.setIndex(blade.index);
+      geo.setAttribute('aClump', new THREE.InstancedBufferAttribute(new Float32Array(data), 4));
+      geo.instanceCount = data.length / 4;
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+      const m = new THREE.Mesh(geo, mat);
+      m.name = `grass:${t}`;
+      m.frustumCulled = false; // culled per tile in update()
+      m.receiveShadow = true;
+      m.layers.set(LAYER.MAIN_ONLY); // not in the water reflection
+      this.mesh.add(m);
+      return { mesh: m, x0: (t % T) * (size / T), z0: Math.floor(t / T) * (size / T) };
+    });
+    this.frustum = new THREE.Frustum();
+    this.projView = new THREE.Matrix4();
+    this.box = new THREE.Box3();
   }
 
-  // 7 curved, tapered blades leaning out from one root, ~0.9 m across
-  static clump() {
+  // curved, tapered blades leaning out from one root, ~0.9 m across; the light clump has fewer, wider, flatter blades
+  static clump(blades = 7) {
     const R = mulberry32(4242);
     const pos = [];
     const tip = [];
     const idx = [];
-    const levels = [0, 0.4, 0.75];
-    for (let b = 0; b < 7; b++) {
+    const light = blades < 7;
+    const levels = light ? [0, 0.55] : [0, 0.4, 0.75];
+    for (let b = 0; b < blades; b++) {
       const a = R() * Math.PI * 2;
       const r = Math.sqrt(R()) * 0.32;
       const ox = Math.cos(a) * r;
@@ -420,7 +430,7 @@ class GrassField {
       const face = R() * Math.PI; // blade facing
       const fx = Math.cos(face);
       const fz = Math.sin(face);
-      const wdt = 0.035 + R() * 0.025;
+      const wdt = (0.035 + R() * 0.025) * (light ? 1.5 : 1);
       const base = pos.length / 3;
       for (const t of levels) {
         const cx = ox + Math.cos(la) * lean * t * t;
@@ -497,5 +507,27 @@ class GrassField {
     // nothing to see from high up: skip the draw entirely
     const ground = Math.max(this.hf.get(cam.x, cam.z), this.hf.water);
     this.mesh.visible = cam.y - ground < 90;
+    if (!this.mesh.visible) return;
+    camera.updateMatrixWorld();
+    this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projView);
+    const S = this.size;
+    const ts = S / GRASS_TILES;
+    // a tile's clumps sit at rel = wrap(x - cam): one interval, or two when it crosses the wrap edge
+    const spans = (x0, c) => {
+      const a = ((((x0 - c + 0.5 * S) % S) + S) % S) - 0.5 * S;
+      return a + ts <= 0.5 * S ? [[a, a + ts]] : [[a, 0.5 * S], [-0.5 * S, a + ts - S]];
+    };
+    for (const t of this.tiles) {
+      let seen = false;
+      for (const [xa, xb] of spans(t.x0, cam.x)) {
+        for (const [za, zb] of spans(t.z0, cam.z)) {
+          this.box.min.set(cam.x + xa - 1, ground - 60, cam.z + za - 1);
+          this.box.max.set(cam.x + xb + 1, ground + 60, cam.z + zb + 1);
+          if (this.frustum.intersectsBox(this.box)) seen = true;
+        }
+      }
+      t.mesh.visible = seen;
+    }
   }
 }

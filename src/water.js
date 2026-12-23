@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { Water } from 'three/addons/objects/Water.js';
 
-const RES = { low: 256, medium: 512, high: 1024 };
 
 function softSprite() {
   const c = document.createElement('canvas');
@@ -19,7 +18,8 @@ function softSprite() {
 }
 
 export class WaterSystem {
-  constructor(scene, hf, world, normals, quality, sunDir) {
+  // cfg: { mode: 'mirror', res, every } re-renders the scene for reflections; { mode: 'sky' } reflects the sky colour only
+  constructor(scene, hf, world, normals, cfg, sunDir) {
     this.scene = scene;
     this.hf = hf;
     this.world = world;
@@ -27,18 +27,20 @@ export class WaterSystem {
     this.normals = normals;
     this.sprite = softSprite();
     this.time = 0;
-    this.lake(quality, sunDir);
+    this.lake(cfg, sunDir);
     this.stream();
     this.waterfall();
   }
 
   // Lake + rivers: planar mirror reflections (three's Water) with shore foam / shallow fade
-  lake(quality, sunDir) {
+  lake(cfg, sunDir) {
+    const sky = cfg.mode === 'sky';
     const size = this.hf.size;
     const geo = new THREE.PlaneGeometry(size, size, 1, 1);
     const water = new Water(geo, {
-      textureWidth: RES[quality] ?? 512,
-      textureHeight: RES[quality] ?? 512,
+      // the sky mode never draws into the mirror target, so keep it tiny
+      textureWidth: sky ? 4 : cfg.res ?? 512,
+      textureHeight: sky ? 4 : cfg.res ?? 512,
       waterNormals: this.normals,
       sunDirection: sunDir.clone(),
       sunColor: 0xfff2d8,
@@ -55,6 +57,22 @@ export class WaterSystem {
     u.heightTex = { value: this.hf.depthTexture() };
     u.uHalf = { value: this.hf.half };
     u.uN = { value: this.hf.n };
+    u.uSkyRefl = { value: new THREE.Color(0.5, 0.56, 0.55) };
+    u.uSkyTop = { value: new THREE.Color(0.3, 0.45, 0.7) };
+    if (sky) {
+      water.material.fragmentShader = water.material.fragmentShader
+        .replace('uniform sampler2D mirrorSampler;', 'uniform sampler2D mirrorSampler;\nuniform vec3 uSkyRefl, uSkyTop;')
+        // fake reflection along the reflected ray: the dark tree line at grazing angles, then horizon,
+        // then blue sky, with soft bright patches standing in for clouds
+        .replace(/vec3 reflectionSample = .*;/, `
+          vec3 rdir = reflect(-eyeDirection, surfaceNormal);
+          // the real sky is HDR in the mirror target and the murky tint below eats blue, so boost it
+          vec3 treeLine = uSkyRefl * vec3(0.2, 0.28, 0.2);
+          vec3 reflectionSample = mix(treeLine, uSkyRefl * 1.8, smoothstep(0.02, 0.1, rdir.y));
+          reflectionSample = mix(reflectionSample, uSkyTop * vec3(2.2, 2.6, 3.4), smoothstep(0.1, 0.35, rdir.y));
+          float cloud = smoothstep(0.45, 0.9, noise.y * 0.5 + 0.5) * smoothstep(0.08, 0.25, rdir.y);
+          reflectionSample = mix(reflectionSample, vec3(dot(uSkyTop, vec3(1.0))), cloud * 0.6);`);
+    }
     water.material.fragmentShader = water.material.fragmentShader
       .replace('uniform vec3 waterColor;', 'uniform vec3 waterColor;\nuniform sampler2D heightTex;\nuniform float uHalf, uN;')
       .replace('gl_FragColor = vec4( outgoingLight, alpha );', `
@@ -72,9 +90,22 @@ export class WaterSystem {
     water.renderOrder = 1;
     this.water = water;
     this.scene.add(water);
+    this.throttleMirror(water, sky ? 0 : cfg.every ?? 1);
     this.waterTiles = this.findWaterTiles();
     this.frustum = new THREE.Frustum();
     this.projView = new THREE.Matrix4();
+  }
+
+  // every = 0: never render the mirror; n > 1: refresh it every n-th frame. The eye always follows the camera.
+  throttleMirror(water, every) {
+    if (every === 1) return;
+    const renderMirror = water.onBeforeRender;
+    const eye = water.material.uniforms.eye.value;
+    let frame = 1; // offset from the shadow map's frames (sky.js) so the two costs alternate
+    water.onBeforeRender = (renderer, scene, camera, ...rest) => {
+      if (every > 1 && frame++ % every === 0) renderMirror(renderer, scene, camera, ...rest);
+      else eye.setFromMatrixPosition(camera.matrixWorld);
+    };
   }
 
   // Boxes around every 50 m tile that actually holds water (lake + rivers)
@@ -302,8 +333,14 @@ export class WaterSystem {
     this.side = side;
   }
 
-  setLighting(sunDir, sunColor, ambient) {
+  setLighting(sunDir, sunColor, ambient, skyColor, zenith) {
     const u = this.water.material.uniforms;
+    if (skyColor && zenith) {
+      // horizon is the fog colour; overhead uses the sky light, dimmed with the fog in storms
+      u.uSkyRefl.value.copy(skyColor);
+      const dim = Math.min(1.3, ((skyColor.r + skyColor.g + skyColor.b) / 3) / 0.45);
+      u.uSkyTop.value.copy(zenith).multiplyScalar(dim);
+    }
     u.sunDirection.value.copy(sunDir);
     u.sunColor.value.copy(sunColor);
     const l = Math.min(1.0, ambient * ambient * 1.4);

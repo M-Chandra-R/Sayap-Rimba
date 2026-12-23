@@ -7,7 +7,6 @@ export const LAYER = {
   SHADOW_ONLY: 2, // shadow map only (casters outside the view that still throw shadows into it)
 };
 
-export const SHADOW_REACH = 135; // half-diagonal of the sun's shadow box around the player
 const OCCLUDE_FROM = 140; // terrain occlusion only beyond the shadow box, so shadows never pop
 const OCCLUSION_BUDGET = 700; // line-of-sight tests per frame (round robin)
 const LOD_HYSTERESIS = 4; // metres, stops LOD flicker at the boundaries
@@ -139,7 +138,7 @@ export class InstanceSet {
     c[k * 3 + 2] = this.cols[i * 3 + 2];
   }
 
-  rebuild(view) {
+  rebuild(view, shadowReach) {
     const all = [...this.main, ...this.shadow];
     for (const b of all) b.count = 0;
     const { eye, fx, fz, cone, halfH, nearR, fogCull } = view;
@@ -165,7 +164,7 @@ export class InstanceSet {
       // occlusion culling (results come from the round-robin pass)
       if (inView && d > OCCLUDE_FROM && this.occ[i]) inView = false;
       if (inView) this.push(this.main[l], i);
-      else if (this.cast && d - r < SHADOW_REACH) this.push(this.shadow[Math.min(l, 1)], i);
+      else if (this.cast && d - r < shadowReach) this.push(this.shadow[Math.min(l, 1)], i);
     }
     for (const b of all) {
       for (const m of b.meshes) {
@@ -190,8 +189,10 @@ export class InstanceSet {
 
 /** Drives every InstanceSet: decides when to rebuild and spreads occlusion tests over frames. */
 export class CullingSystem {
-  constructor(hf) {
+  // shadowReach: half-diagonal of the sun's shadow box around the player
+  constructor(hf, shadowReach = 135) {
     this.hf = hf;
+    this.shadowReach = shadowReach;
     this.grid = new OcclusionGrid(hf);
     this.sets = [];
     this.lastEye = new THREE.Vector3(Infinity, 0, 0);
@@ -256,6 +257,6 @@ export class CullingSystem {
       // anything past ~98.5% fog is invisible anyway
       fogCull: this.enabled && fogDensity > 0 ? 2.05 / fogDensity : Infinity,
     };
-    for (const s of this.sets) s.rebuild(view);
+    for (const s of this.sets) s.rebuild(view, this.shadowReach);
   }
 }

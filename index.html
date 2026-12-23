@@ -48,6 +48,15 @@
             <option value="high">Tinggi</option>
           </select>
         </label>
+        <label>Resolusi
+          <select id="opt-res">
+            <option value="auto">Otomatis</option>
+            <option value="100">100%</option>
+            <option value="85">85%</option>
+            <option value="70">70%</option>
+            <option value="50">50%</option>
+          </select>
+        </label>
         <label><input type="checkbox" id="opt-invert" /> Balik sumbu naik/turun</label>
         <label><input type="checkbox" id="opt-sound" checked /> Suara</label>
       </div>
@@ -153,6 +162,15 @@
     <div class="panel narrow">
       <h2>Jeda</h2>
       <p id="pause-br-note" class="muted hidden">Pertarungan tetap berjalan, burungmu melayang tanpa kendali.</p>
+      <label class="pause-opt">Resolusi
+        <select id="pause-res">
+          <option value="auto">Otomatis</option>
+          <option value="100">100%</option>
+          <option value="85">85%</option>
+          <option value="70">70%</option>
+          <option value="50">50%</option>
+        </select>
+      </label>
       <button id="btn-resume" class="primary">Lanjutkan</button>
       <button id="btn-switch">Ganti mode</button>
       <button id="btn-leave" class="hidden">Keluar ke daftar server</button>

@@ -16,6 +16,7 @@ import { AudioEngine } from './audio.js';
 import { Post } from './post.js';
 import { Battle } from './battle.js';
 import { TouchControls, touchWanted } from './touch.js';
+import { renderProfile, Resolution } from './perf.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -23,13 +24,16 @@ const isTouch = touchWanted();
 // phones start on low quality unless the player picked something
 const quality = params.get('q') || localStorage.getItem('sayap-quality') || (isTouch ? 'low' : 'medium');
 $('opt-quality').value = quality;
+const prof = renderProfile(quality, isTouch);
+// render resolution: phones adapt to their fps, desktops start at full size
+const resMode = params.get('res') || localStorage.getItem('sayap-res') || (isTouch ? 'auto' : '100');
 $('opt-invert').checked = localStorage.getItem('sayap-invert') === '1';
 $('opt-sound').checked = localStorage.getItem('sayap-sound') !== '0';
 
 // ------------------------------------------------------------------ renderer
 // on high quality MSAA happens on the composer's render target instead of the canvas
-const renderer = new THREE.WebGLRenderer({ antialias: quality === 'medium', powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, { low: 1, medium: 1.5, high: 2 }[quality] ?? 1.5));
+const renderer = new THREE.WebGLRenderer({ antialias: prof.msaa, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, prof.pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
@@ -40,6 +44,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 2500);
 camera.layers.enable(LAYER.MAIN_ONLY); // the water's mirror camera keeps the default layer only
 const post = new Post(renderer, scene, camera, quality);
+const resolution = new Resolution(renderer, prof.pixelRatio, () => {
+  renderer.setSize(innerWidth, innerHeight);
+  post.setSize(innerWidth, innerHeight);
+});
+resolution.set(resMode);
+for (const id of ['opt-res', 'pause-res']) $(id).value = resolution.mode;
 const input = new Input(renderer.domElement);
 const audio = new AudioEngine();
 audio.setEnabled($('opt-sound').checked);
@@ -91,16 +101,16 @@ let G = null; // game world, built once assets arrive
 function buildWorld(assets) {
   const { world } = assets;
   const hf = new Heightfield(assets.heightBuf, world);
-  const sky = new SkySystem(renderer, scene, quality);
+  const sky = new SkySystem(renderer, scene, prof);
 
   const canopy = new CanopyMap(world.size);
-  const veg = new Vegetation(scene, hf, canopy, quality, world.plateauWater);
+  const veg = new Vegetation(scene, hf, canopy, prof, world.plateauWater);
   veg.setStream([...world.stream, world.waterfall.top]);
   veg.build(assets.flora.scene, assets.rocks.scene, assets.lods.scene);
   const canopyTex = canopy.finish();
 
   const terrainSrc = assets.terrain.scene.getObjectByName('terrain');
-  terrainSrc.material = createTerrainMaterial(assets.tex, canopyTex, hf.half, renderer.capabilities.getMaxAnisotropy());
+  terrainSrc.material = createTerrainMaterial(assets.tex, canopyTex, hf.half, renderer.capabilities.getMaxAnisotropy(), prof.terrainLite);
   terrainSrc.material.userData.uniforms.uPlateauWater.value = world.plateauWater;
   terrainSrc.receiveShadow = true;
   terrainSrc.castShadow = true;
@@ -111,14 +121,14 @@ function buildWorld(assets) {
   sky.sky.renderOrder = 2;
   sky.sky.material.depthTest = true;
 
-  const water = new WaterSystem(scene, hf, world, assets.waterN, quality, sky.lightDir);
+  const water = new WaterSystem(scene, hf, world, assets.waterN, prof.water, sky.lightDir);
 
   const fx = {
     splash: new ParticlePool(scene, 160),
     leaves: new ParticlePool(scene, 120, { kind: 'leaf' }),
     sparkle: new ParticlePool(scene, 300, { additive: true }),
   };
-  const ambient = new Ambient(scene, quality === 'low' ? 140 : 260);
+  const ambient = new Ambient(scene, prof.ambient);
 
   const birdModel = assets.bird.scene.getObjectByName('bird');
   const bird = new Bird({ scene, model: birdModel, camera, hf, world, veg, fx, audio });
@@ -136,7 +146,7 @@ function buildWorld(assets) {
 
   G = { hf, sky, veg, water, fx, ambient, bird, adventure, hud, world, terrainMesh, battle };
   // dev hook used by tools/shot.mjs
-  if (import.meta.env.DEV || params.has('debug')) window.__game = { ...G, camera, renderer, scene, start, setPose, THREE, patchFoliage, post };
+  if (import.meta.env.DEV || params.has('debug')) window.__game = { ...G, camera, renderer, scene, start, setPose, THREE, patchFoliage, post, resolution, prof };
 }
 
 // ------------------------------------------------------------------ battle royale flow
@@ -280,6 +290,14 @@ $('opt-quality').addEventListener('change', (e) => {
   localStorage.setItem('sayap-quality', e.target.value);
   location.search = `?q=${e.target.value}`;
 });
+// the same setting lives in the options and in the pause menu, applied live
+for (const id of ['opt-res', 'pause-res']) {
+  $(id).addEventListener('change', (e) => {
+    localStorage.setItem('sayap-res', e.target.value);
+    resolution.set(e.target.value);
+    for (const other of ['opt-res', 'pause-res']) $(other).value = resolution.mode;
+  });
+}
 $('opt-invert').addEventListener('change', (e) => {
   localStorage.setItem('sayap-invert', e.target.checked ? '1' : '0');
   if (G) G.bird.invertY = e.target.checked;
@@ -370,8 +388,10 @@ function menuCamera(dt) {
 function frame(ts) {
   requestAnimationFrame(frame);
   timer.update(ts);
-  const dt = Math.min(0.05, timer.getDelta());
+  const rawDt = timer.getDelta();
+  const dt = Math.min(0.05, rawDt);
   if (!G) return;
+  resolution.tick(rawDt, state === 'playing');
   const { bird, sky, veg, water, fx, ambient, adventure, hud, battle } = G;
   const br = mode === 'br' && battle.active;
 
@@ -411,7 +431,7 @@ function frame(ts) {
   sky.update(dt, focus);
   foliageUniforms.uTime.value += dt;
   veg.update(camera, scene.fog.density);
-  water.setLighting(sky.lightDir, sky.sun.color, sky.ambientLevel);
+  water.setLighting(sky.lightDir, sky.sun.color, sky.ambientLevel, sky.fogColor, sky.hemi.color);
   water.update(dt, camera);
   for (const p of Object.values(fx)) p.update(dt);
   ambient.update(dt, camera.position, sky.fireflies, G.hf);

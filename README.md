@@ -48,6 +48,7 @@ Parameter URL:
 | Parameter | Fungsi |
 |---|---|
 | `?q=low` / `?q=medium` / `?q=high` | Kualitas grafis (bisa juga diatur di menu Opsi) |
+| `?res=auto` / `?res=100` / `85` / `70` / `50` | Resolusi render (bisa juga diatur di menu Opsi dan menu Jeda) |
 | `?auto=adventure` / `?auto=free` | Langsung mulai tanpa menu |
 | `?auto=br&name=Nama&room=r1` | Langsung login dan masuk ke server `r1` |
 | `?debug` | Mengekspos `window.__game` di build produksi |
@@ -55,7 +56,7 @@ Parameter URL:
 
 ### Main di ponsel dan tablet
 
-Perangkat layar sentuh terdeteksi otomatis (`pointer: coarse`). Kualitas grafis default menjadi Rendah, game masuk layar penuh dan terkunci mendatar saat dimulai (jika browser mengizinkan), dan saat posisi tegak muncul pesan untuk memutar perangkat. Kontrolnya:
+Perangkat layar sentuh terdeteksi otomatis (`pointer: coarse`). Kualitas grafis default menjadi Rendah (profil ponsel yang lebih ringan dari Rendah di desktop) dengan resolusi Otomatis, game masuk layar penuh dan terkunci mendatar saat dimulai (jika browser mengizinkan), dan saat posisi tegak muncul pesan untuk memutar perangkat. Kontrolnya:
 
 | Kontrol | Fungsi |
 |---|---|
@@ -193,6 +194,7 @@ src/
   vegetation.js     penempatan vegetasi, tabrakan, hamparan rumput di sekitar kamera (GPU)
   culling.js        culling per instance (frustum, jarak, oklusi terrain) + pemilihan LOD
   post.js           color grading + sharpening
+  perf.js           profil render per kualitas + pengatur resolusi
   foliage.js        patch shader daun (angin, translusensi)
   water.js          danau reflektif (Water.js), sungai, air terjun, kabut air
   sky.js            langit, matahari, bayangan, kabut, preset waktu
@@ -214,7 +216,7 @@ server/
   leaderboard.js    papan peringkat (JSON di DATA_DIR)
 Dockerfile, docker-compose.yml   target `server` (Node) dan `web` (nginx)
 nginx/default.conf  nginx: file statis di 5173, proxy /ws ke server game
-tools/              skrip puppeteer (screenshot, uji fisika, uji multiplayer) + bot WebSocket
+tools/              skrip puppeteer (screenshot, uji fisika, uji multiplayer, perfbench) + bot WebSocket
 ```
 
 ## Membuat ulang aset
@@ -241,7 +243,7 @@ Prosesnya sekitar 1 menit (atlas daun paling lama). Skrip menulis ulang `public/
 | Frustum culling | Per instance tanaman, dicek terhadap sudut pandang horizontal kamera ([src/culling.js](src/culling.js)). Kamera refleksi memakai arah yang sama sehingga hasilnya tetap valid. Terrain dipecah menjadi 4×4 chunk agar kamera utama, shadow, dan refleksi masing-masing membuang chunk di luar pandangan. |
 | Distance culling | Tanaman kecil hilang setelah 170–190 m. Pohon dan batu hilang di jarak tempat kabut sudah menutupi ~98,5%, sehingga jaraknya mengikuti waktu (Senja lebih pendek). |
 | Occlusion culling | Pohon di balik bukit/gunung (jarak > 140 m) dibuang. Pengecekan memakai garis pandang ke grid tinggi *minimum* terrain (konservatif) dan disebar 700 tes per frame. Terrain dan langit digambar setelah pohon supaya early-z melewati piksel yang tertutup. |
-| Rumput | Satu draw call instanced (12 ribu, 32 ribu, atau 48 ribu rumpun untuk low, medium, dan high). Setiap rumpun berisi 7 bilah. Rumpun disebar di persegi 84, 124, atau 144 m yang mengikuti kamera. Rumpun yang keluar dari satu sisi muncul lagi di sisi seberang, jadi tidak ada data yang diperbarui per frame. Tinggi tanah dan kepadatan dibaca dari tekstur di vertex shader: tidak ada rumput di air, tebing, dan aliran sungai dataran tinggi, dan rumput lebih jarang di bawah kanopi. Rumpun mengecil ke tepi area, tidak dirender di atas 90 m, dan tidak ikut pantulan air. Biayanya sekitar 0,8 ms per frame pada kualitas medium. |
+| Rumput | Instanced, dipecah menjadi 4×4 petak yang masing-masing di-frustum-cull (6 ribu, 10 ribu, 24 ribu, atau 48 ribu rumpun untuk ponsel, low, medium, dan high). Setiap rumpun berisi 7 bilah (35 segitiga), atau 4 bilah (12 segitiga) di ponsel dan low. Rumpun disebar di persegi 64–144 m yang mengikuti kamera. Rumpun yang keluar dari satu sisi muncul lagi di sisi seberang, jadi tidak ada data yang diperbarui per frame. Tinggi tanah dan kepadatan dibaca dari tekstur di vertex shader: tidak ada rumput di air, tebing, dan aliran sungai dataran tinggi, dan rumput lebih jarang di bawah kanopi. Rumpun mengecil ke tepi area, tidak dirender di atas 90 m, dan tidak ikut pantulan air. Biayanya sekitar 0,8 ms per frame pada kualitas medium. |
 | Backface culling | Batang, kayu, dan batu memakai `FrontSide`. Daun tetap dua sisi. |
 | LOD | 3 level untuk pohon, batu, dan kayu; 2 level untuk tanaman kecil. Dibuat di Blender ([blender/lod.py](blender/lod.py)), dengan histeresis 4 m agar tidak berkedip. |
 | Culling per pass | Tanaman kecil tidak ikut refleksi air (layer 1). Pohon di luar pandangan yang masih dalam jangkauan bayangan dirender hanya ke shadow map sebagai proxy (layer 2), sehingga bayangan tetap lengkap. Pass refleksi dilewati jika tidak ada petak air di layar. |
@@ -254,7 +256,28 @@ Chunk loading / world streaming tidak dipakai. Peta hanya 800 m dan semua aset s
 
 Di GPU terintegrasi (Intel Arc), kualitas `medium` berjalan sekitar 55–60 fps (sebelum optimasi 43 fps). Segitiga per frame turun dari 5,8 juta menjadi 1,3–1,7 juta.
 
-- **Semua kualitas**: color grading (kontras dan saturasi) dihitung di dalam tone mapping ([src/post.js](src/post.js)), jadi tidak ada pass tambahan.
-- **`low`**: kepadatan vegetasi, resolusi refleksi, dan resolusi bayangan (2048 px) dikurangi, MSAA dimatikan.
-- **`medium`**: bayangan 4096 px.
-- **`high`**: refleksi 1024 px, render ke target HDR dengan MSAA, lalu pass sharpening dan vignette. Mode ini lebih berat untuk GPU terintegrasi.
+Color grading (kontras dan saturasi) dihitung di dalam tone mapping ([src/post.js](src/post.js)), jadi tidak ada pass tambahan. Pengaturan per kualitas ada di [src/perf.js](src/perf.js):
+
+| | Ponsel (low + layar sentuh) | `low` | `medium` | `high` |
+|---|---|---|---|---|
+| Pixel ratio maks. | 1 | 1 | 1,25 | 2 |
+| MSAA | – | – | ya | target HDR + sharpening |
+| Bayangan | 1024 px, 70 m, tiap 2 frame | 1024 px, 80 m, tiap 2 frame | 2048 px, tiap 2 frame | 4096 px, tiap frame |
+| Danau | pantulan langit (tanpa pass refleksi) | pantulan langit | refleksi 384 px, tiap 2 frame | refleksi 1024 px |
+| Vegetasi | 40%, LOD lebih dekat | 45% | 75% | 100% |
+| Terrain | shader ringan (±8 sampel tekstur, tanpa normal map) | ringan | penuh | penuh |
+
+Pada frame yang bayangannya tidak diperbarui, refleksi danau (medium) yang dirender, jadi beban keduanya bergantian.
+
+**Resolusi** (menu Opsi / Jeda, `?res=`): Otomatis, 100%, 85%, 70%, atau 50% dari pixel ratio kualitas. Mode Otomatis (default di layar sentuh) menurunkan skala 10% saat fps < 45 dan menaikkannya lagi 5% setelah 3 detik di atas 56 fps, dengan batas bawah 60%.
+
+Hasil `node tools/perfbench.mjs` (rata-rata 8 frame, pose di atas hutan), sebelum → sesudah:
+
+| | Draw call | Segitiga | Pass render |
+|---|---|---|---|
+| Desktop `low` | 224 → 134 | 1,38 jt → 0,58 jt | 2 → 1 |
+| Ponsel `low` | 233 → 132 | 1,45 jt → 0,54 jt | 2 → 1 |
+| Desktop `medium` | 241 → 177 | 2,40 jt → 1,64 jt | 2 → 1,5 |
+| Desktop `high` | 263 → 273 | 3,85 jt → 3,32 jt | 4 → 4 |
+
+Fps di puppeteer headless terkunci vsync (60), jadi yang dibandingkan hanya jumlah draw call, segitiga, dan pass. Fps sebenarnya perlu dicek di perangkat.

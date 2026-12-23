@@ -317,3 +317,4 @@ body.touch #scoreboard, body.touch #br-end { max-height: 86vh; overflow: auto; }
   #room-list { max-height: 38vh; }
   #br-end h2 { font-size: 20px; }
 }
+.pause-opt { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px 0 6px; color: var(--muted); }

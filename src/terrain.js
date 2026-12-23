@@ -2,15 +2,20 @@ import * as THREE from 'three';
 
 // Splat-mapped terrain: litter (base), moss (R), mud (G, roughness in alpha), rock (B, triplanar).
 // Weights come from the Blender vertex colours; wetness near water lowers roughness so banks reflect.
-export function createTerrainMaterial(tex, canopyTex, half, maxAniso) {
+// lite: one texture scale, no normal maps, single-layer rock (about a third of the texture reads)
+export function createTerrainMaterial(tex, canopyTex, half, maxAniso, lite = false) {
   for (const t of Object.values(tex)) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = maxAniso;
+    t.anisotropy = lite ? Math.min(4, maxAniso) : maxAniso;
   }
   for (const k of ['litter', 'moss', 'rock', 'mud']) tex[k].colorSpace = THREE.SRGBColorSpace;
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   mat.name = 'terrain-splat';
+  if (lite) {
+    mat.defines = { TERRAIN_LITE: '' };
+    mat.customProgramCacheKey = () => 'terrain-lite';
+  }
   const uniforms = {
     tLitter: { value: tex.litter }, tLitterN: { value: tex.litterN },
     tMoss: { value: tex.moss }, tMossN: { value: tex.mossN },
@@ -49,21 +54,29 @@ export function createTerrainMaterial(tex, canopyTex, half, maxAniso) {
         vec2 uvB = wp.xz * 0.067 + vec2(0.37, 0.71);
         float macro = texture2D(tMoss, wp.xz * 0.0045).g * 2.0;
 
+        vec3 bw = pow(abs(wn), vec3(4.0));
+        bw /= (bw.x + bw.y + bw.z);
+        vec2 rx = wp.zy * 0.11, ry = wp.xz * 0.11, rz = wp.xy * 0.11;
+      #ifdef TERRAIN_LITE
+        vec2 uvL = wp.xz * 0.13;
+        vec4 cL = texture2D(tLitter, uvL);
+        vec4 cM = texture2D(tMoss, uvL * 1.4);
+        vec4 cD = texture2D(tMud, uvL * 0.8);
+        vec3 nL = vec3(0.0, 0.0, 1.0), nM = nL, nD = nL, nR = nL;
+        vec4 cR = texture2D(tRock, rx * 0.5) * bw.x + texture2D(tRock, ry * 0.5) * bw.y + texture2D(tRock, rz * 0.5) * bw.z;
+      #else
         vec4 cL = samp2(tLitter, uvA, uvB, farMix);
         vec4 cM = samp2(tMoss, uvA * 1.4, uvB * 1.4, farMix);
         vec4 cD = samp2(tMud, uvA * 0.8, uvB * 0.8, farMix);
         vec3 nL = samp2(tLitterN, uvA, uvB, farMix).xyz * 2.0 - 1.0;
         vec3 nM = samp2(tMossN, uvA * 1.4, uvB * 1.4, farMix).xyz * 2.0 - 1.0;
         vec3 nD = samp2(tMudN, uvA * 0.8, uvB * 0.8, farMix).xyz * 2.0 - 1.0;
-
-        vec3 bw = pow(abs(wn), vec3(4.0));
-        bw /= (bw.x + bw.y + bw.z);
-        vec2 rx = wp.zy * 0.11, ry = wp.xz * 0.11, rz = wp.xy * 0.11;
         vec4 cR = texture2D(tRock, rx) * bw.x + texture2D(tRock, ry) * bw.y + texture2D(tRock, rz) * bw.z;
         vec3 nR = (texture2D(tRockN, rx).xyz * bw.x + texture2D(tRockN, ry).xyz * bw.y + texture2D(tRockN, rz).xyz * bw.z) * 2.0 - 1.0;
         // a second, much larger projection hides the tile grid on big cliffs
         vec4 cR2 = texture2D(tRock, rx * 0.23 + 0.5) * bw.x + texture2D(tRock, ry * 0.23 + 0.5) * bw.y + texture2D(tRock, rz * 0.23 + 0.5) * bw.z;
         cR = mix(cR, cR2, 0.5);
+      #endif
         cR.rgb *= 0.8;
         // ledges and gentler rock faces collect moss
         cR.rgb = mix(cR.rgb, cM.rgb * 0.8, smoothstep(0.45, 0.8, wn.y) * 0.65);
@@ -99,13 +112,15 @@ export function createTerrainMaterial(tex, canopyTex, half, maxAniso) {
         diffuseColor.rgb = albedo;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(tRough, 0.04, 1.0);')
       .replace('#include <normal_fragment_maps>', `
+        #ifndef TERRAIN_LITE
         {
           vec3 tn = normalize(vec3(tN.xy * 1.15, max(tN.z, 0.15)));
           vec3 T = normalize(vec3(1.0, 0.0, 0.0) - wn * wn.x);
           vec3 B = cross(T, wn);
           vec3 nW = normalize(T * tn.x + B * tn.y + wn * tn.z);
           normal = normalize(mat3(viewMatrix) * nW);
-        }`);
+        }
+        #endif`);
   };
   return mat;
 }
