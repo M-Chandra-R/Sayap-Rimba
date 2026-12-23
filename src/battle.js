@@ -349,7 +349,8 @@ export class Battle {
     this.dom.room.textContent = m.room.name;
     if (!this.alive) this.startSpectating(null, 'Kamu menonton pemain lain sampai ronde berikutnya dimulai.', 'Ronde sedang berjalan');
     this.hud.toast(`Masuk ke ${m.room.name}`, 2);
-    this.chat.system(`Selamat datang di ${m.room.name}. Tekan T untuk chat.`);
+    const chatHow = document.body.classList.contains('touch') ? 'Ketuk Chat' : 'Tekan T';
+    this.chat.system(`Selamat datang di ${m.room.name}. ${chatHow} untuk chat.`);
     this.roomEvents = m.events ?? EVENT_KINDS;
     this.chat.system(this.roomEvents.length ? `Quick event aktif: ${eventNames(this.roomEvents)}.` : 'Quick event dimatikan di server ini.');
     if (m.event) this.onEvent(m.event);
@@ -1141,7 +1142,8 @@ export class Battle {
       want.y = Math.max(want.y, this.hf.get(want.x, want.z) + 1.5);
       cam.position.lerp(want, Math.min(1, dt * 4));
       cam.lookAt(t.pos);
-      const label = `Menonton <b>${esc(t.name)}</b> · A/D untuk ganti`;
+      const how = document.body.classList.contains('touch') ? 'ketuk ◀ ▶ untuk ganti' : 'A/D untuk ganti';
+      const label = `Menonton <b>${esc(t.name)}</b> · ${how}`;
       if (label !== this.specLabel) this.dom.spec.innerHTML = this.specLabel = label;
     } else {
       // nobody left to watch: slow orbit

@@ -15,10 +15,13 @@ import { HUD } from './hud.js';
 import { AudioEngine } from './audio.js';
 import { Post } from './post.js';
 import { Battle } from './battle.js';
+import { TouchControls, touchWanted } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const quality = params.get('q') || localStorage.getItem('sayap-quality') || 'medium';
+const isTouch = touchWanted();
+// phones start on low quality unless the player picked something
+const quality = params.get('q') || localStorage.getItem('sayap-quality') || (isTouch ? 'low' : 'medium');
 $('opt-quality').value = quality;
 $('opt-invert').checked = localStorage.getItem('sayap-invert') === '1';
 $('opt-sound').checked = localStorage.getItem('sayap-sound') !== '0';
@@ -40,6 +43,7 @@ const post = new Post(renderer, scene, camera, quality);
 const input = new Input(renderer.domElement);
 const audio = new AudioEngine();
 audio.setEnabled($('opt-sound').checked);
+const touch = isTouch ? new TouchControls(input, { onChat: () => G?.battle.active && !G.battle.chat.open && G.battle.openChat() }) : null;
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -219,11 +223,12 @@ function start(m) {
   adventure.reset();
   adventure.setActive(m === 'adventure');
   hud.setMode(m);
+  document.body.classList.toggle('mode-free', m === 'free');
   hud.show(true);
   setScreen(null);
   state = 'playing';
   input.enabled = true;
-  hud.toast(m === 'adventure' ? 'Temukan 12 bulu emas di hutan' : 'Jelajah bebas — tekan T untuk ganti waktu', 3.5);
+  hud.toast(m === 'adventure' ? 'Temukan 12 bulu emas di hutan' : `Jelajah bebas — ${isTouch ? 'ketuk Waktu' : 'tekan T'} untuk ganti waktu`, 3.5);
 }
 
 function pause(on) {
@@ -387,7 +392,7 @@ function frame(ts) {
       if (mode === 'adventure') adventure.update(dt, bird, events);
       if (bird.mode === 'ground' && firstLanding) {
         firstLanding = false;
-        hud.toast('Mendarat. Tekan Spasi untuk terbang lagi', 2.5);
+        hud.toast(isTouch ? 'Mendarat. Ketuk Naik untuk terbang lagi' : 'Mendarat. Tekan Spasi untuk terbang lagi', 2.5);
       }
       boundsCooldown -= dt;
       if (bird.boundsHit && boundsCooldown <= 0) {
@@ -400,6 +405,7 @@ function frame(ts) {
     menuCamera(dt);
   }
   battle.updateLocalCosmetics(dt);
+  touch?.update({ playing: state === 'playing', br, alive: battle.alive, weapon: battle.weapon, inv: br ? battle.inv : null });
 
   const focus = state === 'menu' || state === 'lobby' || (br && !battle.alive) ? camera.position : bird.pos;
   sky.update(dt, focus);
@@ -413,7 +419,7 @@ function frame(ts) {
     const target = mode === 'br' ? null : adventure.target(bird.pos);
     hud.update(dt, {
       bird, camera, target, adventure: mode === 'adventure' ? adventure : null, sky,
-      extra: mode === 'free' ? `Kecepatan x${bird.speedMul}  ·  [ / ] untuk mengatur` : '',
+      extra: mode === 'free' ? `Kecepatan x${bird.speedMul}${isTouch ? '' : '  ·  [ / ] untuk mengatur'}` : '',
     });
     audio.update(dt, { speed: bird.speed, waterDist: water.distanceToFall(bird.pos), dusk: sky.fireflies, inCanopy: bird.inCanopy });
   }

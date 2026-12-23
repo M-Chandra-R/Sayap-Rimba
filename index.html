@@ -2,7 +2,10 @@
 <html lang="id">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b120b" />
   <title>Sayap Rimba</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%233d6b2a%22/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/src/style.css" />
@@ -48,7 +51,23 @@
         <label><input type="checkbox" id="opt-invert" /> Balik sumbu naik/turun</label>
         <label><input type="checkbox" id="opt-sound" checked /> Suara</label>
       </div>
-      <details class="controls" open>
+      <details class="controls touch-only" open>
+        <summary>Kontrol layar sentuh</summary>
+        <p class="touch-note">Mainkan dalam posisi mendatar (landscape). Game otomatis masuk layar penuh saat dimulai.</p>
+        <div class="grid">
+          <span class="keys"><kbd>Kiri</kbd></span><span>Joystick di separuh kiri layar: maju (kepak), mundur (rem), geser ke kiri/kanan. Arah pandang tidak berubah</span>
+          <span class="keys"><kbd>Kanan</kbd></span><span>Geser di sisa layar kanan: putar kamera dan arah terbang, sekaligus membidik</span>
+          <span class="keys"><kbd>Naik</kbd></span><span>Kepak naik / lepas landas</span>
+          <span class="keys"><kbd>Nitro</kbd></span><span>Boost jetpack</span>
+          <span class="keys"><kbd>Tukik</kbd></span><span>Menukik cepat</span>
+          <span class="keys"><kbd>Tembak</kbd></span><span>Tahan untuk menembak, geser sambil menahan untuk membidik</span>
+          <span class="keys"><kbd>Bidik</kbd></span><span>Teropong Penusuk Langit (ketuk untuk nyala/mati)</span>
+          <span class="keys"><kbd>Senjata</kbd></span><span>Ketuk nama senjata di HUD untuk ganti</span>
+          <span class="keys"><kbd>Telur</kbd><kbd>Perisai</kbd></span><span>Telur bom, perisai gelembung, dan cacing (angka = sisa)</span>
+          <span class="keys"><kbd>Atas</kbd></span><span>Jeda, chat, papan skor, kamera, peta, layar penuh</span>
+        </div>
+      </details>
+      <details class="controls no-touch" open>
         <summary>Kontrol keyboard</summary>
         <div class="grid">
           <span class="keys"><kbd>W</kbd></span><span>Kepak sayap / percepat</span>
@@ -208,6 +227,10 @@
       <button id="btn-spectate" type="button" class="primary">Spectate</button>
     </div>
     <div id="br-spectate" class="hidden"></div>
+    <div class="touch-spec touch-only">
+      <button type="button" data-key="ArrowLeft" aria-label="Pemain sebelumnya">◀</button>
+      <button type="button" data-key="ArrowRight" aria-label="Pemain berikutnya">▶</button>
+    </div>
     <div id="scoreboard" class="hidden">
       <h3 id="scoreboard-room"></h3>
       <table id="scoreboard-table" class="board"></table>
@@ -221,6 +244,39 @@
       <p class="muted">Ronde berikutnya dimulai otomatis.</p>
     </div>
   </div>
+
+  <!-- touch controls: only shown on phones/tablets while playing -->
+  <div id="touch" class="touch-only">
+    <div id="touch-pad"></div>
+    <div id="touch-stick"><div id="touch-knob"></div></div>
+    <div id="touch-top">
+      <button type="button" data-key="Escape">Jeda</button>
+      <button type="button" id="t-chat" class="br-only">Chat</button>
+      <button type="button" data-toggle="Tab" class="br-only">Skor</button>
+      <button type="button" data-key="KeyV">Kamera</button>
+      <button type="button" data-key="KeyM">Peta</button>
+      <button type="button" data-key="KeyT" class="solo-only">Waktu</button>
+      <button type="button" data-key="KeyR" class="solo-only">Ulang</button>
+      <button type="button" id="t-full" aria-label="Layar penuh" title="Layar penuh">⛶</button>
+    </div>
+    <div id="touch-actions">
+      <button type="button" id="t-fire" class="t-btn br-only" data-key="KeyF" data-aim>Tembak</button>
+      <button type="button" id="t-aim" class="t-btn br-only" data-toggle="Mouse2">Bidik</button>
+      <button type="button" id="t-lift" class="t-btn" data-key="Space">Naik</button>
+      <button type="button" id="t-nitro" class="t-btn" data-key="ShiftLeft">Nitro</button>
+      <button type="button" id="t-dive" class="t-btn" data-key="KeyZ">Tukik</button>
+      <div id="touch-skills" class="br-only">
+        <button type="button" id="t-egg" class="t-btn" data-key="KeyQ" data-n="0">Telur</button>
+        <button type="button" id="t-shield" class="t-btn" data-key="KeyE" data-n="0">Perisai</button>
+        <button type="button" id="t-heal" class="t-btn" data-key="KeyR" data-n="0">Cacing</button>
+      </div>
+      <div id="touch-speed" class="free-only">
+        <button type="button" class="t-btn" data-key="BracketLeft">Lambat</button>
+        <button type="button" class="t-btn" data-key="BracketRight">Cepat</button>
+      </div>
+    </div>
+  </div>
+  <div id="rotate" class="touch-only">Putar perangkat ke posisi mendatar (landscape) untuk bermain.</div>
 
   <script type="module" src="/src/main.js"></script>
 </body>

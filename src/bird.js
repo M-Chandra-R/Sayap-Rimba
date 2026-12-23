@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, damp, smoothstep } from './util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const NO_STICK = { x: 0, y: 0 };
 // camera offsets in bird-local space (bird faces -Z)
 const FP_OFFSET = new THREE.Vector3(0, 0.3, 0.0);
 const TP_BACK = 3.4;
@@ -93,6 +94,8 @@ export class Bird {
     this.fuel = 100;
     this.boosting = false;
     this.boostIdle = 0;
+    this.strafeV = 0;
+    this.sideSpeed = 0;
     this.push.set(0, 0, 0);
     this.camPos.copy(this.pos);
   }
@@ -107,9 +110,12 @@ export class Bird {
 
   readInput(input) {
     const inv = this.invertY ? -1 : 1;
+    // touch stick moves the bird relative to the view (forward, brake, sidestep); the view itself is the look drag
+    const s = input.stick ?? NO_STICK;
     return {
-      flap: input.down('KeyW'),
-      brake: input.down('KeyS'),
+      flap: input.down('KeyW') || s.y > 0.3,
+      brake: input.down('KeyS') || s.y < -0.3,
+      strafe: s.x,
       turn: input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']),
       pitch: input.axis(['ArrowDown'], ['ArrowUp']) * inv,
       lift: input.down('Space'),
@@ -169,7 +175,9 @@ export class Bird {
     if (k.dive) this.pitch = damp(this.pitch, -0.8, 2.2, dt);
     else if (!k.mouse && k.pitch === 0) this.pitch = damp(this.pitch, 0.03, 0.7, dt);
     this.pitch = clamp(this.pitch, -1.35, 1.05);
-    const bank = clamp(this.yawRate * 0.5 + (mouseYaw / Math.max(dt, 1e-3)) * 0.3, -0.95, 0.95);
+    // sidestep (touch stick): slide sideways without turning, leaning into it
+    this.strafeV = damp(this.strafeV || 0, (k.strafe || 0) * 14 * this.speedMul, 4, dt);
+    const bank = clamp(this.yawRate * 0.5 + (mouseYaw / Math.max(dt, 1e-3)) * 0.3 - this.strafeV * 0.025, -0.95, 0.95);
     this.roll = damp(this.roll, bank, 4, dt);
     const shelter = this.turbulence > 0 ? this.buffet(dt) : 0;
 
@@ -203,6 +211,8 @@ export class Bird {
 
     this.fwd.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
+    this.vel.x += Math.cos(this.yaw) * this.strafeV;
+    this.vel.z -= Math.sin(this.yaw) * this.strafeV;
     this.vel.y += this.vy;
     this.vel.add(this.push);
     if (shelter > 0) this.vel.addScaledVector(this.wind, shelter);
@@ -322,18 +332,20 @@ export class Bird {
     if (!this.infinite) this.stamina = Math.min(100, this.stamina + 22 * dt);
     const move = (k.flap ? 1 : 0) - (k.brake ? 0.6 : 0);
     this.walkSpeed = damp(this.walkSpeed || 0, move * 2.4, 8, dt);
+    this.sideSpeed = damp(this.sideSpeed || 0, (k.strafe || 0) * 1.8, 8, dt);
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
-    const nx = this.pos.x + fx * this.walkSpeed * dt;
-    const nz = this.pos.z + fz * this.walkSpeed * dt;
+    const nx = this.pos.x + (fx * this.walkSpeed + fz * -this.sideSpeed) * dt;
+    const nz = this.pos.z + (fz * this.walkSpeed - fx * -this.sideSpeed) * dt;
     const ng = hf.get(nx, nz);
     if (ng > this.world.waterLevel + 0.05 && Math.abs(ng - hf.get(this.pos.x, this.pos.z)) < 0.6) {
       this.pos.x = nx;
       this.pos.z = nz;
     }
     this.veg.collide(this.pos, 0.3);
-    if (Math.abs(this.walkSpeed) > 0.2) this.hop += dt * 9;
-    const hopY = Math.abs(Math.sin(this.hop)) * 0.06 * Math.min(1, Math.abs(this.walkSpeed));
+    const stride = Math.max(Math.abs(this.walkSpeed), Math.abs(this.sideSpeed));
+    if (stride > 0.2) this.hop += dt * 9;
+    const hopY = Math.abs(Math.sin(this.hop)) * 0.06 * Math.min(1, stride);
     this.ground = hf.get(this.pos.x, this.pos.z);
     this.pos.y = this.ground + 0.12 * this.k + hopY;
     this.fwd.set(fx * Math.cos(this.pitch), Math.sin(this.pitch), fz * Math.cos(this.pitch));

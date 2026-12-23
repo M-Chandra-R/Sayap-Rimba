@@ -10,7 +10,10 @@ export class Input {
     this.buttons = new Set(); // mouse buttons held while the pointer is locked
     this.locked = false;
     this.lastMouseTime = -1e9;
+    this.lastLookTime = -1e9;
     this.enabled = false;
+    this.touch = false; // set by TouchControls; no pointer lock on phones
+    this.stick = { x: 0, y: 0 }; // analog steering from the touch stick, -1..1
 
     addEventListener('keydown', (e) => {
       // typing in a text field (chat) never steers the bird
@@ -45,8 +48,30 @@ export class Input {
       if (!this.locked) this.buttons.clear();
     });
     dom.addEventListener('click', () => {
-      if (this.enabled && !this.locked) dom.requestPointerLock?.();
+      if (this.enabled && !this.locked && !this.touch) dom.requestPointerLock?.();
     });
+  }
+
+  // on-screen buttons act like held keys
+  press(code) {
+    if (!this.keys.has(code)) this.pressed.add(code);
+    this.keys.add(code);
+  }
+
+  release(code) {
+    this.keys.delete(code);
+  }
+
+  setButton(b, on) {
+    if (on) this.buttons.add(b);
+    else this.buttons.delete(b);
+  }
+
+  // a finger dragged across the screen, treated like mouse movement
+  look(dx, dy) {
+    this.mouse.dx += dx;
+    this.mouse.dy += dy;
+    this.lastLookTime = performance.now();
   }
 
   down(...codes) {
@@ -62,7 +87,8 @@ export class Input {
   }
 
   get usingMouse() {
-    return this.locked && performance.now() - this.lastMouseTime < 2500;
+    const now = performance.now();
+    return (this.locked && now - this.lastMouseTime < 2500) || now - this.lastLookTime < 2500;
   }
 
   endFrame() {

@@ -51,6 +51,25 @@ Parameter URL:
 | `?auto=adventure` / `?auto=free` | Langsung mulai tanpa menu |
 | `?auto=br&name=Nama&room=r1` | Langsung login dan masuk ke server `r1` |
 | `?debug` | Mengekspos `window.__game` di build produksi |
+| `?touch` | Memaksa kontrol layar sentuh (untuk mencoba di desktop) |
+
+### Main di ponsel dan tablet
+
+Perangkat layar sentuh terdeteksi otomatis (`pointer: coarse`). Kualitas grafis default menjadi Rendah, game masuk layar penuh dan terkunci mendatar saat dimulai (jika browser mengizinkan), dan saat posisi tegak muncul pesan untuk memutar perangkat. Kontrolnya:
+
+| Kontrol | Fungsi |
+|---|---|
+| Separuh kiri layar | Joystick muncul di titik sentuhan dan menggerakkan burung relatif terhadap arah pandang: maju = kepak (di darat: jalan), mundur = rem, kiri/kanan = bergeser ke samping. Joystick tidak memutar kamera |
+| Sisa layar kanan | Geser untuk memutar kamera dan arah terbang, sekaligus membidik. Lihat ke atas/bawah sambil maju untuk naik/turun |
+| Tembak | Tombol terbesar. Tahan untuk menembak; geser sambil menahan untuk membidik |
+| Naik, Nitro, Tukik | Tombol kecil melengkung di sekitar Tembak; sama dengan Spasi, Shift, Z. Di mode solo, Naik menempati posisi tombol besar |
+| Bidik | Teropong Penusuk Langit (ketuk nyala/mati, hanya muncul saat memegang senjata itu) |
+| Telur, Perisai, Cacing | Skill, dengan angka sisa di pojok tombol |
+| Nama senjata di HUD | Ketuk untuk ganti senjata |
+| ◀ ▶ | Ganti pemain yang ditonton saat spectate |
+| Baris atas | Jeda, Chat, Skor, Kamera, Peta, layar penuh; di mode solo juga Waktu dan Ulang. Jelajah Bebas punya tombol Lambat/Cepat |
+
+HUD ditata ulang untuk layar sentuh: peta mini dan kill feed di kanan atas, darah dan senjata di tengah bawah, dan chat di kiri atas. Semua tombol sentuh memakai jalur input yang sama dengan keyboard dan mouse, jadi aturan game tidak berubah.
 
 ## Mode
 
@@ -186,6 +205,7 @@ src/
   remote.js         burung pemain lain (interpolasi, warna, papan nama + darah)
   weather.js        visual event: hujan, peringatan dan sambaran petir, gelombang tsunami
   chat.js           log + input chat di dalam pertandingan
+  touch.js          kontrol layar sentuh: joystick, geser untuk membidik, tombol di layar
   net.js            klien WebSocket
   shared/rules.js   aturan bersama klien & server (senjata, loot, zona, skill)
 server/
