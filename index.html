@@ -60,6 +60,19 @@
         <label><input type="checkbox" id="opt-invert" /> Balik sumbu naik/turun</label>
         <label><input type="checkbox" id="opt-sound" checked /> Suara</label>
       </div>
+      <div class="options ctl-opts">
+        <label>Sensitivitas <input type="range" data-ctl="sens" min="0.2" max="3" step="0.05" /> <output data-for="sens"></output></label>
+        <label>Saat membidik <input type="range" data-ctl="scopeSens" min="0.2" max="2" step="0.05" /> <output data-for="scopeSens"></output></label>
+        <label class="touch-only">Giro
+          <select data-ctl="gyro">
+            <option value="off">Mati</option>
+            <option value="scope">Saat membidik</option>
+            <option value="always">Selalu</option>
+          </select>
+        </label>
+        <label class="touch-only">Sensitivitas giro <input type="range" data-ctl="gyroSens" min="0.2" max="3" step="0.05" /> <output data-for="gyroSens"></output></label>
+        <p class="gyro-note touch-only hidden"></p>
+      </div>
       <details class="controls touch-only" open>
         <summary>Kontrol layar sentuh</summary>
         <p class="touch-note">Mainkan dalam posisi mendatar (landscape). Game otomatis masuk layar penuh saat dimulai.</p>
@@ -74,6 +87,7 @@
           <span class="keys"><kbd>Senjata</kbd></span><span>Ketuk nama senjata di HUD untuk ganti</span>
           <span class="keys"><kbd>Telur</kbd><kbd>Perisai</kbd></span><span>Telur bom, perisai gelembung, dan cacing (angka = sisa)</span>
           <span class="keys"><kbd>Atas</kbd></span><span>Jeda, chat, papan skor, kamera, peta, layar penuh</span>
+          <span class="keys"><kbd>Jeda</kbd></span><span>Kontrol: sensitivitas, giro, serta posisi dan ukuran tombol</span>
         </div>
       </details>
       <details class="controls no-touch" open>
@@ -171,6 +185,21 @@
           <option value="50">50%</option>
         </select>
       </label>
+      <details class="pause-ctl">
+        <summary>Kontrol</summary>
+        <label class="pause-opt">Sensitivitas <input type="range" data-ctl="sens" min="0.2" max="3" step="0.05" /> <output data-for="sens"></output></label>
+        <label class="pause-opt">Saat membidik <input type="range" data-ctl="scopeSens" min="0.2" max="2" step="0.05" /> <output data-for="scopeSens"></output></label>
+        <label class="pause-opt touch-only">Giro
+          <select data-ctl="gyro">
+            <option value="off">Mati</option>
+            <option value="scope">Saat membidik</option>
+            <option value="always">Selalu</option>
+          </select>
+        </label>
+        <label class="pause-opt touch-only">Sensitivitas giro <input type="range" data-ctl="gyroSens" min="0.2" max="3" step="0.05" /> <output data-for="gyroSens"></output></label>
+        <p class="gyro-note touch-only hidden"></p>
+        <button id="btn-hud-edit" type="button" class="touch-only">Atur posisi &amp; ukuran tombol</button>
+      </details>
       <button id="btn-resume" class="primary">Lanjutkan</button>
       <button id="btn-switch">Ganti mode</button>
       <button id="btn-leave" class="hidden">Keluar ke daftar server</button>
@@ -292,6 +321,19 @@
         <button type="button" class="t-btn" data-key="BracketLeft">Lambat</button>
         <button type="button" class="t-btn" data-key="BracketRight">Cepat</button>
       </div>
+    </div>
+  </div>
+  <!-- touch HUD editor: drag the controls, the slider sets the selected one's size -->
+  <div id="hud-editor" class="hidden">
+    <div class="he-bar">
+      <b id="he-name"></b>
+      <label>Ukuran <input type="range" id="he-size" min="50" max="180" step="5" /> <output id="he-size-val"></output></label>
+      <label>Transparansi <input type="range" id="he-alpha" min="20" max="100" step="5" /> <output id="he-alpha-val"></output></label>
+      <span class="he-actions">
+        <button type="button" id="he-reset">Reset</button>
+        <button type="button" id="he-cancel">Batal</button>
+        <button type="button" id="he-save" class="primary">Simpan</button>
+      </span>
     </div>
   </div>
   <div id="rotate" class="touch-only">Putar perangkat ke posisi mendatar (landscape) untuk bermain.</div>

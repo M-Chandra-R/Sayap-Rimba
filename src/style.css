@@ -225,9 +225,10 @@ body.touch-dead #touch-pad, body.touch-dead #touch-actions, body.touch-dead #tou
 
 #touch-stick { position: fixed; z-index: 7; left: calc(96px + env(safe-area-inset-left)); top: calc(100% - 104px - env(safe-area-inset-bottom));
   width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; pointer-events: none;
-  border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.16); opacity: 0.55; transition: opacity 0.15s; }
-#touch-stick.on { opacity: 1; }
-#touch-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.16); opacity: calc(0.55 * var(--hud-alpha, 1)); transition: opacity 0.15s; }
+#touch-stick.on { opacity: var(--hud-alpha, 1); }
+/* sized relative to the stick, so a resized stick keeps its proportions */
+#touch-knob { position: absolute; left: 27.5%; top: 27.5%; width: 45%; height: 45%; border-radius: 50%;
   background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.6); }
 
 #touch-top { position: fixed; z-index: 7; top: calc(6px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
@@ -318,3 +319,41 @@ body.touch #scoreboard, body.touch #br-end { max-height: 86vh; overflow: auto; }
   #br-end h2 { font-size: 20px; }
 }
 .pause-opt { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px 0 6px; color: var(--muted); }
+
+/* ---------------------------------------------------------------- look settings */
+.ctl-opts label { display: flex; align-items: center; gap: 6px; }
+.ctl-opts input[type="range"], .pause-ctl input[type="range"] { width: 120px; accent-color: var(--accent); }
+.ctl-opts output, .pause-ctl output { min-width: 40px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.gyro-note { flex-basis: 100%; margin: 0; font-size: 12.5px; color: var(--muted); }
+.gyro-note a { color: var(--accent); word-break: break-all; }
+.pause-ctl { margin: 4px 0 2px; text-align: center; }
+.pause-ctl summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.pause-ctl[open] summary { color: var(--ink); }
+
+/* ---------------------------------------------------------------- custom touch HUD */
+#touch-actions { opacity: var(--hud-alpha, 1); }
+/* a fixed child of a scaled parent would be positioned against the parent, so custom layouts drop the scale */
+body.hud-custom #touch-actions { transform: none; }
+#touch .hud-placed { position: fixed !important; right: auto; bottom: auto; }
+#touch .hud-placed:not(#touch-stick) { transform: translate(-50%, -50%); }
+
+/* the editor shows every control of the current mode over the paused game */
+body.hud-editing #touch-actions, body.hud-editing #touch-stick { display: block; }
+body.hud-editing.br #t-aim { display: grid; }
+body.hud-editing #touch-stick { pointer-events: auto; opacity: 1; }
+/* buttons default to touch-action: manipulation, which would let a drag turn into a pan and cancel it */
+body.hud-editing #touch :is(button, div) { touch-action: none; }
+body.hud-editing :is(#t-fire, #t-aim, #t-lift, #t-nitro, #t-dive, #t-egg, #t-shield, #t-heal, #touch-speed, #touch-stick) {
+  outline: 1px dashed rgba(255, 255, 255, 0.55); outline-offset: 3px; cursor: grab; }
+body.hud-editing .he-sel { outline: 2px solid var(--accent) !important; }
+#hud-editor { position: fixed; inset: 0; z-index: 6; background: rgba(0, 0, 0, 0.35); pointer-events: none; }
+.he-bar { position: absolute; z-index: 9; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; width: min(760px, 94vw);
+  padding: 8px 12px; border-radius: 12px; background: rgba(14, 22, 12, 0.92); border: 1px solid var(--line);
+  color: var(--muted); font-size: 13px; pointer-events: auto; }
+.he-bar b { color: var(--ink); min-width: 120px; text-align: center; }
+.he-bar label { display: flex; align-items: center; gap: 6px; }
+.he-bar input[type="range"] { width: 110px; accent-color: var(--accent); }
+.he-bar output { min-width: 38px; color: var(--ink); }
+.he-actions { display: flex; gap: 6px; }
+.he-actions button { padding: 6px 12px; }

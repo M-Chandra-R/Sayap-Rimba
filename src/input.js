@@ -14,6 +14,8 @@ export class Input {
     this.enabled = false;
     this.touch = false; // set by TouchControls; no pointer lock on phones
     this.stick = { x: 0, y: 0 }; // analog steering from the touch stick, -1..1
+    this.sens = 1; // look sensitivity for mouse and touch drags
+    this.gyro = { dx: 0, dy: 0 }; // gyroscope aim in mouse pixels; has its own gain, never inverted
 
     addEventListener('keydown', (e) => {
       // typing in a text field (chat) never steers the bird
@@ -39,8 +41,8 @@ export class Input {
     });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      this.mouse.dx += e.movementX;
-      this.mouse.dy += e.movementY;
+      this.mouse.dx += e.movementX * this.sens;
+      this.mouse.dy += e.movementY * this.sens;
       this.lastMouseTime = performance.now();
     });
     document.addEventListener('pointerlockchange', () => {
@@ -69,8 +71,14 @@ export class Input {
 
   // a finger dragged across the screen, treated like mouse movement
   look(dx, dy) {
-    this.mouse.dx += dx;
-    this.mouse.dy += dy;
+    this.mouse.dx += dx * this.sens;
+    this.mouse.dy += dy * this.sens;
+    this.lastLookTime = performance.now();
+  }
+
+  gyroLook(dx, dy) {
+    this.gyro.dx += dx;
+    this.gyro.dy += dy;
     this.lastLookTime = performance.now();
   }
 
@@ -96,6 +104,8 @@ export class Input {
     this.mouse.dx = 0;
     this.mouse.dy = 0;
     this.mouse.wheel = 0;
+    this.gyro.dx = 0;
+    this.gyro.dy = 0;
   }
 
   button(b) {

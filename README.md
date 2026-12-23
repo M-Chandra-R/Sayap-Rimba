@@ -18,7 +18,7 @@ Ada dua container:
 
 | Service | Port | Isi |
 |---|---|---|
-| `web` (nginx) | 5173 | File hasil build. WebSocket `/ws` dan `/health` diteruskan ke `sayap-rimba`. Konfigurasi di [nginx/default.conf](nginx/default.conf). |
+| `web` (nginx) | 5173, 5443 (HTTPS) | File hasil build. WebSocket `/ws` dan `/health` diteruskan ke `sayap-rimba`. Konfigurasi di [nginx/default.conf](nginx/default.conf). HTTPS memakai sertifikat self-signed yang dibuat sekali saat container pertama jalan ([nginx/selfsigned-cert.sh](nginx/selfsigned-cert.sh)) dan disimpan di volume `3d-game_certs`. HTTPS diperlukan untuk giro di HP. |
 | `sayap-rimba` (Node) | 7777 | Server game. Port ini juga tetap melayani file game. |
 
 Buka `http://<IP-PC-server>:5173` dari perangkat mana pun di jaringan yang sama (contoh: `http://192.168.30.204:5173`). Alamat lama `:7777` tetap bisa dipakai. Port 5173 bentrok dengan `npm run dev`, jadi hentikan Vite dulu sebelum `docker compose up`. Port 8080 tidak dipakai karena sudah terpakai ERPNext di mesin ini.
@@ -28,7 +28,7 @@ Leaderboard disimpan di volume Docker `3d-game_leaderboard`, jadi tetap ada sete
 Jika klien lain tidak bisa membuka halaman, izinkan portnya di Windows Firewall:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Sayap Rimba" -Direction Inbound -Protocol TCP -LocalPort 5173,7777 -Action Allow
+New-NetFirewallRule -DisplayName "Sayap Rimba" -Direction Inbound -Protocol TCP -LocalPort 5173,5443,7777 -Action Allow
 ```
 
 ### Tanpa Docker
@@ -80,6 +80,12 @@ Perangkat layar sentuh terdeteksi otomatis (`pointer: coarse`). Kualitas grafis 
 | Nama senjata di HUD | Ketuk untuk ganti senjata |
 | ◀ ▶ | Ganti pemain yang ditonton saat spectate |
 | Baris atas | Jeda, Chat, Skor, Kamera, Peta, layar penuh; di mode solo juga Waktu dan Ulang. Jelajah Bebas punya tombol Lambat/Cepat |
+
+**Pengaturan kontrol** (menu Opsi, atau Jeda → Kontrol):
+
+- **Sensitivitas**: kecepatan putar kamera untuk geser layar dan mouse. Ada juga pengali terpisah untuk saat membidik dengan teropong.
+- **Giro** (Mati / Saat membidik / Selalu): arahkan kamera dengan memutar dan memiringkan HP. Pada sensitivitas 100%, putaran HP 1:1 dengan putaran kamera. Opsi Balik sumbu tidak memengaruhi giro. Browser hanya memberi data giroskop ke halaman HTTPS, jadi buka `https://<IP-PC-server>:5443`. Sertifikatnya self-signed, jadi peringatan "tidak aman" perlu dilewati sekali. Di iOS, izin sensor diminta saat giro dinyalakan.
+- **Atur posisi & ukuran tombol** (hanya di menu Jeda): ketuk tombol untuk memilih, geser untuk memindahkan, lalu atur ukuran dan transparansinya dengan slider. Joystick juga bisa dipindah (posisi diamnya) dan diubah ukurannya. Reset mengembalikan tata letak bawaan. Posisi disimpan sebagai proporsi layar, jadi tetap pas setelah HP diputar atau dipakai di HP lain.
 
 HUD ditata ulang untuk layar sentuh: peta mini dan kill feed di kanan atas, darah dan senjata di tengah bawah, dan chat di kiri atas. Semua tombol sentuh memakai jalur input yang sama dengan keyboard dan mouse, jadi aturan game tidak berubah.
 
@@ -218,7 +224,8 @@ src/
   remote.js         burung pemain lain (interpolasi, warna, papan nama + darah)
   weather.js        visual event: hujan, peringatan dan sambaran petir, gelombang tsunami
   chat.js           log + input chat di dalam pertandingan
-  touch.js          kontrol layar sentuh: joystick, geser untuk membidik, tombol di layar
+  touch.js          kontrol layar sentuh: joystick, geser untuk membidik, tombol di layar, giro
+  hudedit.js        tata letak tombol sentuh tersimpan + editor posisi/ukuran
   net.js            klien WebSocket
   shared/rules.js   aturan bersama klien & server (senjata, loot, zona, skill)
 server/

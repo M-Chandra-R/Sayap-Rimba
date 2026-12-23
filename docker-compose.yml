@@ -21,9 +21,13 @@ services:
     container_name: sayap-rimba-web
     ports:
       - "5173:80"
+      - "5443:443" # HTTPS (self-signed), needed for the gyroscope on phones
+    volumes:
+      - certs:/etc/nginx/certs
     depends_on:
       - sayap-rimba
     restart: unless-stopped
 
 volumes:
   leaderboard:
+  certs:

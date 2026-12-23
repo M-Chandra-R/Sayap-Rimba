@@ -1,9 +1,14 @@
 // Touch controls for phones and tablets: a steering stick, drag-to-aim, and on-screen buttons that feed Input.
 const $ = (id) => document.getElementById(id);
 
-const STICK_R = 56; // px the knob can travel from the stick centre
+const STICK_R = 56; // px the knob can travel from the stick centre (default 120 px stick)
 const DEAD = 0.12;
 const LOOK_GAIN = 1.6; // drag pixels -> mouse pixels
+const MOUSE_RAD = 0.0021; // radians per mouse pixel in bird.js
+const GYRO_DEAD = 1.5; // deg/s of hand tremor ignored
+
+// a phone only exposes motion sensors to secure (HTTPS) pages
+export const gyroAvailable = () => window.isSecureContext && 'DeviceMotionEvent' in window;
 
 export const touchWanted = () => new URLSearchParams(location.search).has('touch') || matchMedia('(pointer: coarse)').matches;
 
@@ -17,6 +22,14 @@ export class TouchControls {
     this.lookId = null;
     this.last = new Map(); // pointerId -> last position, for drags
     this.playing = false;
+    this.alive = true;
+    this.zoom = false;
+    this.stickR = STICK_R;
+    this.stickRest = null; // custom resting place of the stick (HUD layout), as CSS left/top
+    this.gyroMode = 'off'; // off | scope | always
+    this.gyroSens = 1;
+    this.lastMotion = 0;
+    this.onMotion = (e) => this.motion(e);
     input.touch = true;
     document.body.classList.add('touch');
 
@@ -47,7 +60,10 @@ export class TouchControls {
     });
     // starting a game is a good moment to go fullscreen on a phone
     for (const el of document.querySelectorAll('.mode, #btn-mp-join, #btn-resume')) {
-      el.addEventListener('click', () => this.enterFullscreen());
+      el.addEventListener('click', () => {
+        this.enterFullscreen();
+        this.requestGyro();
+      });
     }
   }
 
@@ -74,15 +90,16 @@ export class TouchControls {
     if (e.pointerId === this.stickId) {
       let dx = e.clientX - this.origin.x;
       let dy = e.clientY - this.origin.y;
+      const r = this.stickR;
       const len = Math.hypot(dx, dy);
-      if (len > STICK_R) {
-        dx *= STICK_R / len;
-        dy *= STICK_R / len;
+      if (len > r) {
+        dx *= r / len;
+        dy *= r / len;
       }
       this.setKnob(dx, dy);
       const dead = (v) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
-      this.input.stick.x = dead(dx / STICK_R);
-      this.input.stick.y = dead(-dy / STICK_R);
+      this.input.stick.x = dead(dx / r);
+      this.input.stick.y = dead(-dy / r);
     } else if (e.pointerId === this.lookId) {
       this.lookBy(e);
     }
@@ -110,9 +127,46 @@ export class TouchControls {
     this.input.stick.x = 0;
     this.input.stick.y = 0;
     this.base.classList.remove('on');
-    this.base.style.left = '';
-    this.base.style.top = '';
+    this.base.style.left = this.stickRest?.left ?? '';
+    this.base.style.top = this.stickRest?.top ?? '';
     this.setKnob(0, 0);
+  }
+
+  // stick size and resting place from the HUD layout (null = stylesheet defaults)
+  setStick(rest, size) {
+    this.stickRest = rest;
+    this.stickR = STICK_R * (size ? size / 120 : 1);
+    if (this.stickId === null) this.resetStick();
+  }
+
+  // ------------------------------------------------------------ gyroscope
+  setGyro(mode, sens) {
+    this.gyroMode = gyroAvailable() ? mode : 'off';
+    this.gyroSens = sens;
+    removeEventListener('devicemotion', this.onMotion);
+    if (this.gyroMode !== 'off') addEventListener('devicemotion', this.onMotion);
+  }
+
+  // iOS asks once per page, and only from a tap
+  requestGyro() {
+    if (this.gyroMode === 'off') return;
+    DeviceMotionEvent.requestPermission?.().catch(() => {});
+  }
+
+  motion(e) {
+    const r = e.rotationRate;
+    const dt = Math.min(0.1, (e.timeStamp - this.lastMotion) / 1000);
+    this.lastMotion = e.timeStamp;
+    const on = this.playing && this.alive && (this.gyroMode === 'always' || this.zoom);
+    if (!on || !r || r.beta == null || !(dt > 0)) return;
+    // rotation rates are about the device axes; turn them into screen right/up for the current orientation
+    const a = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+    const right = r.beta * Math.cos(a) - r.gamma * Math.sin(a);
+    const up = r.beta * Math.sin(a) + r.gamma * Math.cos(a);
+    if (Math.hypot(right, up) < GYRO_DEAD) return;
+    // turning the phone left turns the view left, tilting its top back looks up (1:1 at sensitivity 1)
+    const k = ((Math.PI / 180) * dt * this.gyroSens) / MOUSE_RAD;
+    this.input.gyroLook(-up * k, -right * k);
   }
 
   // ------------------------------------------------------------ buttons
@@ -190,7 +244,9 @@ export class TouchControls {
   }
 
   // ------------------------------------------------------------ per frame
-  update({ playing, br, alive, weapon, inv }) {
+  update({ playing, br, alive, weapon, inv, zoom }) {
+    this.alive = !br || alive;
+    this.zoom = zoom;
     if (playing !== this.playing) {
       this.playing = playing;
       if (!playing) this.releaseAll();

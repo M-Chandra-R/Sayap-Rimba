@@ -29,7 +29,11 @@ CMD ["node", "server/index.js"]
 
 # ---- nginx: the same build on its own port; /ws is forwarded to the game server
 FROM nginx:1.27-alpine AS web
+RUN apk add --no-cache openssl
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=755 nginx/selfsigned-cert.sh /docker-entrypoint.d/40-selfsigned-cert.sh
+# a Windows checkout may have CRLF line endings, which break the shebang
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-selfsigned-cert.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

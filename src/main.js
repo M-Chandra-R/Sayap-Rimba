@@ -16,7 +16,8 @@ import { HUD } from './hud.js';
 import { AudioEngine } from './audio.js';
 import { Post } from './post.js';
 import { Battle } from './battle.js';
-import { TouchControls, touchWanted } from './touch.js';
+import { TouchControls, touchWanted, gyroAvailable } from './touch.js';
+import { HudLayout, HudEditor } from './hudedit.js';
 import { renderProfile, Resolution } from './perf.js';
 
 const $ = (id) => document.getElementById(id);
@@ -55,6 +56,43 @@ const input = new Input(renderer.domElement);
 const audio = new AudioEngine();
 audio.setEnabled($('opt-sound').checked);
 const touch = isTouch ? new TouchControls(input, { onChat: () => G?.battle.active && !G.battle.chat.open && G.battle.openChat() }) : null;
+const hudLayout = touch ? new HudLayout(touch) : null;
+const hudEditor = touch ? new HudEditor(hudLayout) : null;
+
+// look settings: the same inputs sit in the options and in the pause menu (data-ctl), kept in sync
+const CONTROL_DEFAULTS = { sens: 1, scopeSens: 1, gyro: 'off', gyroSens: 1 };
+const controls = { ...CONTROL_DEFAULTS };
+try {
+  Object.assign(controls, JSON.parse(localStorage.getItem('sayap-controls')));
+} catch { /* keep the defaults */ }
+
+function applyControls() {
+  input.sens = controls.sens;
+  touch?.setGyro(controls.gyro, controls.gyroSens);
+  for (const el of document.querySelectorAll('[data-ctl]')) el.value = controls[el.dataset.ctl];
+  for (const el of document.querySelectorAll('output[data-for]')) el.textContent = `${Math.round(controls[el.dataset.for] * 100)}%`;
+}
+
+for (const el of document.querySelectorAll('[data-ctl]')) {
+  el.addEventListener('input', () => {
+    const key = el.dataset.ctl;
+    controls[key] = el.type === 'range' ? +el.value : el.value;
+    localStorage.setItem('sayap-controls', JSON.stringify(controls));
+    applyControls();
+    if (G) G.bird.scopeSens = controls.scopeSens; // the world is built later than this setup
+    if (key === 'gyro') touch?.requestGyro(); // still inside the tap, which iOS needs for the permission
+  });
+}
+// phones only give motion sensors to HTTPS pages; point at the nginx HTTPS port
+if (touch && !gyroAvailable()) {
+  const url = `https://${location.hostname}:5443${location.pathname}`;
+  for (const el of document.querySelectorAll('[data-ctl="gyro"]')) el.disabled = true;
+  for (const el of document.querySelectorAll('.gyro-note')) {
+    el.innerHTML = `Giro hanya bisa dipakai lewat HTTPS: buka <a href="${url}">${url}</a>`;
+    el.classList.remove('hidden');
+  }
+}
+applyControls();
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -146,6 +184,7 @@ function buildWorld(assets) {
   const birdModel = assets.bird.scene.getObjectByName('bird');
   const bird = new Bird({ scene, model: birdModel, camera, hf, world, veg, fx, audio });
   bird.invertY = $('opt-invert').checked;
+  bird.scopeSens = controls.scopeSens;
   // pristine copy (scale 1, rest wings) for the other players' birds
   const birdTemplate = birdModel.clone(true);
   bird.setCameraMode('first');
@@ -159,7 +198,7 @@ function buildWorld(assets) {
 
   G = { hf, sky, veg, water, fx, ambient, bird, adventure, hud, world, terrainMesh, battle };
   // dev hook used by tools/shot.mjs
-  if (import.meta.env.DEV || params.has('debug')) window.__game = { ...G, camera, renderer, scene, start, setPose, THREE, patchFoliage, post, resolution, prof };
+  if (import.meta.env.DEV || params.has('debug')) window.__game = { ...G, camera, renderer, scene, start, setPose, THREE, patchFoliage, post, resolution, prof, input };
 }
 
 // ------------------------------------------------------------------ battle royale flow
@@ -320,6 +359,13 @@ $('opt-sound').addEventListener('change', (e) => {
   audio.setEnabled(e.target.checked);
 });
 $('btn-resume').addEventListener('click', () => pause(false));
+// the layout editor runs over the paused game and returns to the pause menu
+$('btn-hud-edit').addEventListener('click', () => {
+  setScreen(null);
+  hudEditor.open(() => {
+    if (state === 'paused') setScreen('pause');
+  });
+});
 $('btn-menu').addEventListener('click', toMenu);
 $('btn-leave').addEventListener('click', toLobby);
 $('btn-switch').addEventListener('click', () => start(mode === 'adventure' ? 'free' : 'adventure'));
@@ -438,7 +484,7 @@ function frame(ts) {
     menuCamera(dt);
   }
   battle.updateLocalCosmetics(dt);
-  touch?.update({ playing: state === 'playing', br, alive: battle.alive, weapon: battle.weapon, inv: br ? battle.inv : null });
+  touch?.update({ playing: state === 'playing', br, alive: battle.alive, weapon: battle.weapon, inv: br ? battle.inv : null, zoom: bird.zoom });
 
   const focus = state === 'menu' || state === 'lobby' || (br && !battle.alive) ? camera.position : bird.pos;
   sky.update(dt, focus);

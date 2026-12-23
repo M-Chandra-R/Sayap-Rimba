@@ -61,6 +61,7 @@ export class Bird {
     this.infinite = false;
     this.infiniteFuel = false;
     this.invertY = false;
+    this.scopeSens = 1; // look speed multiplier while zoomed through a scope
     this.k = 1; // body scale (battle birds are bigger)
     this.tpSide = 0; // third-person shoulder offset
     this.tpLook = 2.5; // how far ahead the third-person camera looks
@@ -110,6 +111,7 @@ export class Bird {
 
   readInput(input) {
     const inv = this.invertY ? -1 : 1;
+    const aim = this.zoom ? this.scopeSens : 1;
     // touch stick moves the bird relative to the view (forward, brake, sidestep); the view itself is the look drag
     const s = input.stick ?? NO_STICK;
     return {
@@ -122,8 +124,8 @@ export class Bird {
       dive: input.down('KeyZ'),
       nitro: input.down('ShiftLeft', 'ShiftRight'),
       descend: input.down('KeyC'),
-      mdx: input.mouse.dx,
-      mdy: input.mouse.dy * inv,
+      mdx: (input.mouse.dx + (input.gyro?.dx ?? 0)) * aim,
+      mdy: (input.mouse.dy * inv + (input.gyro?.dy ?? 0)) * aim,
       mouse: input.usingMouse,
     };
   }
