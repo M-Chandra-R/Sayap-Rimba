@@ -7,10 +7,12 @@ Game petualangan berbasis Three.js. Pemain terbang sebagai burung di hutan rimba
 ### Server multiplayer (Docker)
 
 ```bash
-docker compose up -d --build     # build client + jalankan server game dan nginx
+BUILDX_BAKE_ENTITLEMENTS_FS=0 docker compose up -d --build     # build client + jalankan server game dan nginx
 docker compose logs -f           # lihat log (pemain masuk/keluar)
 docker compose down              # hentikan
 ```
+
+`BUILDX_BAKE_ENTITLEMENTS_FS=0` diperlukan di Docker versi baru, karena tanpa itu build berhenti dengan pesan `additional privileges requested`.
 
 Ada dua container:
 
@@ -38,6 +40,15 @@ npm run dev:lan    # sama, bisa diakses perangkat lain di jaringan lokal (http:/
 npm run server     # server multiplayer di port 7777 (memakai dist/, jadi build dulu)
 npm start          # build + server sekaligus
 ```
+
+`npm run build` menjalankan `vite build`, lalu [tools/optimize-assets.mjs](tools/optimize-assets.mjs) yang mengompres aset di `dist/` (file di `public/` tidak diubah):
+
+- Model `.glb` dikompres dengan meshopt, dan normal serta vertex color dikuantisasi. Posisi tetap float karena dibaca di CPU.
+- Tekstur diubah ke WebP.
+- Versi lite di `assets/lite/` dan `textures/lite/` dipakai kualitas Rendah dan ponsel. Teksturnya maksimal 512 px (atlas daun 1024 px), dan terrain disederhanakan dari 205 ribu ke 95 ribu segitiga. Vertex di sekitar ketinggian air dikunci, jadi garis pantai tidak berubah.
+- Klien memilih file lewat `assets/manifest.json`. Tanpa manifest (`npm run dev`), aset asli yang dipakai.
+
+Total unduhan turun dari 21,5 MB menjadi 7,3 MB (Sedang/Tinggi) dan 5,0 MB (Rendah/ponsel), sebelum gzip dari nginx.
 
 Variabel lingkungan server: `PORT` (default 7777), `STATIC_DIR` (default `dist/`), `DATA_DIR` (default `data/`, lokasi `leaderboard.json`).
 
@@ -250,7 +261,7 @@ Prosesnya sekitar 1 menit (atlas daun paling lama). Skrip menulis ulang `public/
 
 Culling hanya dihitung ulang saat kamera bergerak, dengan biaya sekitar 0,3 ms CPU untuk ~5.300 instance.
 
-Chunk loading / world streaming tidak dipakai. Peta hanya 800 m dan semua aset sekitar 15 MB, jadi semuanya muat di memori. Streaming hanya menghemat memori dan waktu muat, tidak menaikkan FPS. Efek yang mirip (hanya bagian di sekitar pemain yang diproses GPU) sudah tercapai lewat culling di atas.
+Chunk loading / world streaming tidak dipakai. Peta hanya 800 m dan semua aset hasil build hanya 5–7 MB, jadi semuanya muat di memori. Streaming hanya menghemat memori dan waktu muat, tidak menaikkan FPS. Efek yang mirip (hanya bagian di sekitar pemain yang diproses GPU) sudah tercapai lewat culling di atas.
 
 ## Catatan performa
 

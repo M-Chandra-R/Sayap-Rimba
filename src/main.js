@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Input } from './input.js';
 import { Heightfield } from './heightfield.js';
 import { createTerrainMaterial, CanopyMap, chunkTerrain } from './terrain.js';
@@ -69,7 +70,7 @@ manager.onProgress = (_url, loaded, total) => {
   $('load-fill').style.width = `${pct}%`;
   $('load-text').textContent = `${pct}%`;
 };
-const gltfLoader = new GLTFLoader(manager);
+const gltfLoader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader(manager);
 const fileLoader = new THREE.FileLoader(manager);
 
@@ -83,13 +84,25 @@ const loadFile = (url, type) => new Promise((res, rej) => {
 const A = '/assets/';
 const T = '/textures/';
 
+// production builds ship a manifest of compressed and lite files (tools/optimize-assets.mjs); dev serves the originals
+async function loadManifest() {
+  try {
+    const res = await fetch(A + 'manifest.json', { cache: 'no-cache' });
+    const m = res.ok ? await res.json() : null;
+    return m?.[prof.liteAssets ? 'lite' : 'full'] ?? {};
+  } catch {
+    return {};
+  }
+}
+
 async function loadAll() {
+  const files = await loadManifest();
+  const url = (dir, f) => files[f] ?? dir + f;
   const [terrain, flora, rocks, lods, bird, items, weapons, heightBuf, worldText, ...tex] = await Promise.all([
-    loadGLB(A + 'terrain.glb'), loadGLB(A + 'flora.glb'), loadGLB(A + 'rocks.glb'), loadGLB(A + 'lods.glb'),
-    loadGLB(A + 'bird.glb'), loadGLB(A + 'items.glb'), loadGLB(A + 'weapons.glb'),
+    ...['terrain.glb', 'flora.glb', 'rocks.glb', 'lods.glb', 'bird.glb', 'items.glb', 'weapons.glb'].map((f) => loadGLB(url(A, f))),
     loadFile(A + 'terrain_height.bin', 'arraybuffer'), loadFile(A + 'world.json', 'text'),
     ...['ground_litter_col.jpg', 'ground_litter_nrm.jpg', 'ground_moss_col.jpg', 'ground_moss_nrm.jpg',
-      'rock_col.jpg', 'rock_nrm.jpg', 'ground_mud_col.png', 'ground_mud_nrm.jpg', 'water_nrm.jpg'].map((f) => loadTex(T + f)),
+      'rock_col.jpg', 'rock_nrm.jpg', 'ground_mud_col.png', 'ground_mud_nrm.jpg', 'water_nrm.jpg'].map((f) => loadTex(url(T, f))),
   ]);
   const [litter, litterN, moss, mossN, rock, rockN, mud, mudN, waterN] = tex;
   return { terrain, flora, rocks, lods, bird, items, weapons, heightBuf, world: JSON.parse(worldText), tex: { litter, litterN, moss, mossN, rock, rockN, mud, mudN }, waterN };

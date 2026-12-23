@@ -4,7 +4,8 @@ dist*
 blender
 shots
 data
-tools
+tools/*
+!tools/optimize-assets.mjs
 *.blend
 *.blend1
 *.log

@@ -6,6 +6,8 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY index.html vite.config.js ./
 COPY src ./src
 COPY public ./public
+# vite build, then compress models/textures and write the lite variants into dist
+COPY tools/optimize-assets.mjs ./tools/
 RUN npm run build
 
 # ---- runtime: static files + WebSocket game server on one port

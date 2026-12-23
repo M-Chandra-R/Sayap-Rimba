@@ -1,16 +1,17 @@
 // Render budgets per quality tier, and the render resolution setting (fixed scale or automatic).
 
-// `mobile` is the low tier on a touch device: same look, smaller budgets
+// `mobile` is the low tier on a touch device: same look, smaller budgets.
+// liteAssets: load the smaller textures and simplified terrain made by tools/optimize-assets.mjs
 const PROFILES = {
   mobile: {
     pixelRatio: 1, msaa: false, shadowMap: 1024, shadowExtent: 70, shadowEvery: 2,
     water: { mode: 'sky' }, grass: { count: 6000, size: 64, blades: 4 },
-    vegDensity: 0.4, lodScale: 0.55, terrainLite: true, ambient: 80,
+    vegDensity: 0.4, lodScale: 0.55, terrainLite: true, liteAssets: true, ambient: 80,
   },
   low: {
     pixelRatio: 1, msaa: false, shadowMap: 1024, shadowExtent: 80, shadowEvery: 2,
     water: { mode: 'sky' }, grass: { count: 10000, size: 80, blades: 4 },
-    vegDensity: 0.45, lodScale: 0.6, terrainLite: true, ambient: 140,
+    vegDensity: 0.45, lodScale: 0.6, terrainLite: true, liteAssets: true, ambient: 140,
   },
   medium: {
     pixelRatio: 1.25, msaa: true, shadowMap: 2048, shadowExtent: 95, shadowEvery: 2,
