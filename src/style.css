@@ -161,8 +161,25 @@ body:not(.br) .br-only, body.br .solo-only { display: none; }
 .bar.hp > div { background: linear-gradient(90deg, #3fae3a, #8ee05a); }
 .bar.armor > div { background: linear-gradient(90deg, #2c62d6, #5fa8ff); }
 .bar.fuel > div { background: linear-gradient(90deg, #ff5a1f, #ffc23d); }
-#br-skills { display: flex; gap: 10px; font-size: 12.5px; margin-top: 2px; }
-#br-skills kbd { min-width: 0; margin-right: 4px; font-size: 11px; padding: 0 6px; }
+#br-skills { display: flex; gap: 6px; margin-top: 7px; }
+#br-skills .slot { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.22); }
+#br-skills .slot.power { border-color: var(--c); background: color-mix(in srgb, var(--c) 28%, rgba(0, 0, 0, 0.5)); }
+#br-skills .slot svg { width: 19px; height: 19px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); }
+#br-skills .slot kbd { position: absolute; left: -5px; top: -7px; z-index: 2; min-width: 0; padding: 0 4px; font-size: 9.5px; line-height: 13px; }
+#br-skills .slot::after { content: attr(data-n); position: absolute; right: -5px; bottom: -6px; min-width: 15px; height: 15px; padding: 0 3px;
+  border-radius: 8px; background: #3d6b2a; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; z-index: 2; }
+#br-skills .slot[data-n="0"] { opacity: 0.4; }
+/* the power Q fires: lifted, white ring, yellow key */
+#br-skills .slot.sel { transform: translateY(-3px); outline: 2px solid #fff; outline-offset: 1px; }
+#br-skills .slot.sel[data-n="0"] { opacity: 0.7; }
+#br-skills .slot.sel kbd { background: #ffd34d; color: #1b1b1b; }
+#br-skills .slot.on, #touch-powers .t-btn.on { box-shadow: 0 0 0 2px var(--c), 0 0 12px var(--c); }
+/* cooldown: a dark sweep that shrinks clockwise, with the seconds left in the middle */
+#br-skills .slot[data-cd]::before, .t-btn[data-cd]::before { content: attr(data-cd); position: absolute; inset: 0; display: grid; place-items: center;
+  border-radius: inherit; background: conic-gradient(rgba(0, 0, 0, 0.7) calc(var(--cd) * 360deg), rgba(0, 0, 0, 0.15) 0);
+  font-size: 14px; font-weight: 800; color: #fff; z-index: 1; }
+#br-skills .slot[data-cd] svg, .t-btn[data-cd] svg { opacity: 0.3; }
 #br-weapon { position: absolute; right: 212px; bottom: 16px; text-align: right; }
 #br-wname { font-size: 14px; color: var(--muted); }
 #br-ammo { font-size: 44px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -234,7 +251,10 @@ body.touch-dead #touch-pad, body.touch-dead #touch-actions, body.touch-dead #tou
 #touch-top { position: fixed; z-index: 7; top: calc(6px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
   display: none; max-width: calc(50vw - 118px); }
 body.touch-play #touch-top { display: flex; flex-wrap: wrap; gap: 5px; }
-#touch-top button { padding: 4px 8px; font-size: 11.5px; border-radius: 8px; background: rgba(0, 0, 0, 0.42); border-color: rgba(255, 255, 255, 0.2); }
+#touch-top button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 9px;
+  background: rgba(0, 0, 0, 0.42); border-color: rgba(255, 255, 255, 0.2); }
+#touch-top button svg { width: 18px; height: 18px; }
+body.br #touch-top .solo-only, body:not(.br) #touch-top .br-only { display: none; }
 #touch-top button.active { border-color: var(--accent); color: var(--accent); }
 body.touch-dead #touch-top [data-key="KeyV"] { display: none; }
 
@@ -242,26 +262,36 @@ body.touch-dead #touch-top [data-key="KeyV"] { display: none; }
 .t-btn { position: absolute; display: grid; place-items: center; padding: 0; border-radius: 50%; font-size: 12px; font-weight: 700;
   color: #fff; background: rgba(0, 0, 0, 0.38); border: 2px solid rgba(255, 255, 255, 0.35); touch-action: none; text-shadow: 0 1px 2px #000; }
 .t-btn.down, .t-btn.active { background: rgba(242, 193, 78, 0.45); border-color: var(--accent); }
+/* icons scale with the button, so a resized button keeps its proportions */
+.t-btn svg { width: 50%; height: 50%; pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); }
+#t-fire svg { width: 44%; height: 44%; }
 /* PUBG-style: one big fire button, smaller buttons on an arc around it with room between them */
 #t-fire { right: 50px; bottom: 58px; width: 100px; height: 100px; font-size: 15px; background: rgba(190, 40, 20, 0.45); border: 3px solid rgba(255, 140, 110, 0.75); }
 #t-nitro { right: 155px; bottom: 16px; width: 50px; height: 50px; background: rgba(255, 90, 31, 0.35); }
 #t-lift { right: 177px; bottom: 90px; width: 54px; height: 54px; }
 #t-dive { right: 143px; bottom: 164px; width: 48px; height: 48px; }
-#t-aim { right: 67px; bottom: 188px; width: 48px; height: 48px; display: none; }
+#t-aim { right: 100px; bottom: 202px; width: 48px; height: 48px; display: none; }
 body.touch-sniper #t-aim { display: grid; }
 /* solo: no gun, so take-off/climb gets the big spot */
 body:not(.br) #t-lift { right: 58px; bottom: 66px; width: 84px; height: 84px; font-size: 14px; }
 body:not(.br) #t-nitro { right: 168px; bottom: 16px; }
 body:not(.br) #t-dive { right: 168px; bottom: 112px; }
-body:not(.br) #touch-skills, body:not(.mode-free) .free-only, body.br .free-only,
+body:not(.br) #touch-skills, body:not(.br) #touch-powers, body:not(.mode-free) .free-only, body.br .free-only,
 body:not(.mode-free) #touch-speed, body.br #touch-speed { display: none; }
 @media (max-height: 380px) { #touch-actions { transform: scale(0.86); transform-origin: right bottom; } }
-#touch-skills, #touch-speed { position: absolute; right: 128px; bottom: 240px; display: flex; gap: 12px; }
+#touch-skills, #touch-speed { position: absolute; right: 128px; bottom: 248px; display: flex; gap: 12px; }
 #touch-speed { right: 40px; bottom: 196px; }
-#touch-skills .t-btn, #touch-speed .t-btn { position: relative; width: 44px; height: 44px; font-size: 10px; font-weight: 600; }
-#touch-skills .t-btn::after { content: attr(data-n); position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px;
-  border-radius: 9px; background: #3d6b2a; font-size: 10.5px; line-height: 17px; text-align: center; }
-#touch-skills .t-btn[data-n="0"] { opacity: 0.4; }
+#touch-skills .t-btn, #touch-speed .t-btn, #touch-powers .t-btn { position: relative; width: 44px; height: 44px; font-size: 10px; font-weight: 600; }
+#touch-skills .t-btn::after, #touch-powers .t-btn::after { content: attr(data-n); position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 9px; background: #3d6b2a; font-size: 10.5px; line-height: 17px; text-align: center; z-index: 2; }
+#touch-skills .t-btn[data-n="0"], #touch-powers .t-btn[data-n="0"] { opacity: 0.4; }
+/* power skills: a 2×2 block on the right edge under the map, each in its orb's colour */
+#touch-powers { position: absolute; right: 8px; bottom: 164px; display: grid; grid-template-columns: repeat(2, 40px); gap: 6px; }
+#touch-powers .t-btn { width: 40px; height: 40px; border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, rgba(0, 0, 0, 0.45)); }
+#t-invis { --c: #b06bff; }
+#t-smoke { --c: #e8eef2; }
+#t-hawk { --c: #ffb020; }
+#t-poop { --c: #9a6a3a; }
 body.touch #br-feed div:nth-child(n+4) { display: none; }
 
 /* spectating: arrows on the screen edges */
@@ -343,7 +373,7 @@ body.hud-editing.br #t-aim { display: grid; }
 body.hud-editing #touch-stick { pointer-events: auto; opacity: 1; }
 /* buttons default to touch-action: manipulation, which would let a drag turn into a pan and cancel it */
 body.hud-editing #touch :is(button, div) { touch-action: none; }
-body.hud-editing :is(#t-fire, #t-aim, #t-lift, #t-nitro, #t-dive, #t-egg, #t-shield, #t-heal, #touch-speed, #touch-stick) {
+body.hud-editing :is(#t-fire, #t-aim, #t-lift, #t-nitro, #t-dive, #t-egg, #t-shield, #t-heal, #t-invis, #t-smoke, #t-hawk, #t-poop, #touch-speed, #touch-stick) {
   outline: 1px dashed rgba(255, 255, 255, 0.55); outline-offset: 3px; cursor: grab; }
 body.hud-editing .he-sel { outline: 2px solid var(--accent) !important; }
 #hud-editor { position: fixed; inset: 0; z-index: 6; background: rgba(0, 0, 0, 0.35); pointer-events: none; }
@@ -357,3 +387,25 @@ body.hud-editing .he-sel { outline: 2px solid var(--accent) !important; }
 .he-bar output { min-width: 38px; color: var(--ink); }
 .he-actions { display: flex; gap: 6px; }
 .he-actions button { padding: 6px 12px; }
+
+/* ---------------------------------------------------------------- power skill overlays */
+/* inside someone else's smoke the screen goes milky white */
+#br-smokeview { position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(238, 242, 245, 0.86) 25%, rgba(226, 231, 235, 0.98)); }
+/* hit by a poop bomb: blobs over the screen that slide down slowly and fade at the end */
+#br-splat { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
+#br-splat svg, #br-splat i { position: absolute; animation: splat-drip linear forwards; }
+#br-splat i { border-radius: 50%; background: #5a3a1c; animation-duration: 10s; }
+@keyframes splat-drip { to { transform: translateY(var(--drip, 6vh)); } }
+/* Mata Elang: warm heat-camera edges and faint scanlines */
+#br-hawk { position: absolute; inset: 0; opacity: 0; transition: opacity 0.3s;
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(255, 130, 20, 0.38)),
+    repeating-linear-gradient(0deg, rgba(255, 170, 60, 0.06) 0 2px, transparent 2px 4px); }
+#br-hawk.on { opacity: 1; }
+#br-buffs { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
+#br-buffs span { display: flex; align-items: center; gap: 5px; padding: 3px 10px 3px 6px; border-radius: 12px; font-size: 12.5px; font-weight: 700;
+  background: rgba(0, 0, 0, 0.5); border: 1px solid var(--c); font-variant-numeric: tabular-nums; }
+#br-buffs span.bad { color: #ffcf9a; }
+#br-buffs svg { width: 16px; height: 16px; color: var(--c); }
+body.touch #br-buffs { top: 76px; }
+body.touch #br-buffs span { font-size: 11px; }

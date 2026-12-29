@@ -1,4 +1,6 @@
 // Touch controls for phones and tablets: a steering stick, drag-to-aim, and on-screen buttons that feed Input.
+import { applyIcons } from './icons.js';
+
 const $ = (id) => document.getElementById(id);
 
 const STICK_R = 56; // px the knob can travel from the stick centre (default 120 px stick)
@@ -32,6 +34,7 @@ export class TouchControls {
     this.onMotion = (e) => this.motion(e);
     input.touch = true;
     document.body.classList.add('touch');
+    applyIcons($('touch'));
 
     this.pad = $('touch-pad');
     this.base = $('touch-stick');
@@ -244,7 +247,8 @@ export class TouchControls {
   }
 
   // ------------------------------------------------------------ per frame
-  update({ playing, br, alive, weapon, inv, zoom }) {
+  // skill counts and cooldowns on the buttons are drawn by the battle's SkillBar
+  update({ playing, br, alive, weapon, zoom }) {
     this.alive = !br || alive;
     this.zoom = zoom;
     if (playing !== this.playing) {
@@ -256,14 +260,5 @@ export class TouchControls {
     body.toggle('touch-dead', br && !alive);
     body.toggle('touch-sniper', br && weapon === 'sniper');
     if (weapon !== 'sniper' && this.toggled.has('Mouse2')) this.setToggle('Mouse2', false);
-    if (br && inv) {
-      const counts = `${inv.egg}|${inv.shield}|${inv.heal}`;
-      if (counts !== this.counts) {
-        this.counts = counts;
-        $('t-egg').dataset.n = inv.egg;
-        $('t-shield').dataset.n = inv.shield;
-        $('t-heal').dataset.n = inv.heal;
-      }
-    }
   }
 }

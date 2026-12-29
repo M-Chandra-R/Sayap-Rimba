@@ -298,6 +298,7 @@ export class LootField {
       return def.weapon ? arsenal.src[`gun_${def.weapon}`] : arsenal.src[`pk_${type}`];
     };
     for (const type of Object.keys(LOOT)) {
+      if (LOOT[type].power) continue; // power orbs are drawn by powers.js
       const root = model(type);
       root.updateMatrixWorld(true);
       const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();

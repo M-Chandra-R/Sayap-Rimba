@@ -5,7 +5,9 @@ const KEY = 'sayap-hud';
 
 const ITEMS = {
   't-fire': 'Tembak', 't-aim': 'Bidik', 't-lift': 'Naik', 't-nitro': 'Nitro', 't-dive': 'Tukik',
-  't-egg': 'Telur', 't-shield': 'Perisai', 't-heal': 'Cacing', 'touch-speed': 'Kecepatan', 'touch-stick': 'Joystick',
+  't-egg': 'Telur', 't-shield': 'Perisai', 't-heal': 'Cacing',
+  't-invis': 'Invisible', 't-smoke': 'Kabut Asap', 't-hawk': 'Mata Elang', 't-poop': 'Berak',
+  'touch-speed': 'Kecepatan', 'touch-stick': 'Joystick',
 };
 const SELECTOR = Object.keys(ITEMS).map((id) => `#${id}`).join(', ');
 const MIN_SIZE = 32;

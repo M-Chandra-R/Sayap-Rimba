@@ -290,7 +290,7 @@ function start(m) {
   setScreen(null);
   state = 'playing';
   input.enabled = true;
-  hud.toast(m === 'adventure' ? 'Temukan 12 bulu emas di hutan' : `Jelajah bebas — ${isTouch ? 'ketuk Waktu' : 'tekan T'} untuk ganti waktu`, 3.5);
+  hud.toast(m === 'adventure' ? 'Temukan 12 bulu emas di hutan' : `Jelajah bebas — ${isTouch ? 'ketuk ikon jam' : 'tekan T'} untuk ganti waktu`, 3.5);
 }
 
 function pause(on) {
@@ -484,7 +484,7 @@ function frame(ts) {
     menuCamera(dt);
   }
   battle.updateLocalCosmetics(dt);
-  touch?.update({ playing: state === 'playing', br, alive: battle.alive, weapon: battle.weapon, inv: br ? battle.inv : null, zoom: bird.zoom });
+  touch?.update({ playing: state === 'playing', br, alive: battle.alive, weapon: battle.weapon, zoom: bird.zoom });
 
   const focus = state === 'menu' || state === 'lobby' || (br && !battle.alive) ? camera.position : bird.pos;
   sky.update(dt, focus);

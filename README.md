@@ -77,9 +77,12 @@ Perangkat layar sentuh terdeteksi otomatis (`pointer: coarse`). Kualitas grafis 
 | Naik, Nitro, Tukik | Tombol kecil melengkung di sekitar Tembak; sama dengan Spasi, Shift, Z. Di mode solo, Naik menempati posisi tombol besar |
 | Bidik | Teropong Penusuk Langit (ketuk nyala/mati, hanya muncul saat memegang senjata itu) |
 | Telur, Perisai, Cacing | Skill, dengan angka sisa di pojok tombol |
+| Skill orb (2×2 di tepi kanan) | Invisible, Kabut Asap, Mata Elang, Berak. Warnanya sama dengan orb-nya; saat cooldown muncul sapuan gelap dan sisa detik |
 | Nama senjata di HUD | Ketuk untuk ganti senjata |
 | ◀ ▶ | Ganti pemain yang ditonton saat spectate |
 | Baris atas | Jeda, Chat, Skor, Kamera, Peta, layar penuh; di mode solo juga Waktu dan Ulang. Jelajah Bebas punya tombol Lambat/Cepat |
+
+Semua tombol memakai ikon (SVG di [src/icons.js](src/icons.js)); nama tombol tetap menjadi label aksesibilitas dan *tooltip*.
 
 **Pengaturan kontrol** (menu Opsi, atau Jeda → Kontrol):
 
@@ -105,7 +108,7 @@ Burung-burung berukuran besar memegang senjata yang lebih besar lagi dan terbang
 2. Pilih server di daftar, atau buat server baru. Ada dua server permanen: *Hutan Utama* dan *Lembah Air Terjun*.
 3. Selama menunggu, pemain bebas latihan terbang. Tembakan belum memberi damage.
 4. Saat ada 2 pemain atau lebih, hitung mundur 15 detik berjalan otomatis. Host juga bisa menekan Enter untuk mulai dalam 4 detik.
-5. Semua pemain diterjunkan di sekitar zona. Cari loot (tidak ada penanda cahaya, jadi perhatikan benda yang melayang dan berputar di tanah), lalu bertarung.
+5. Semua pemain diterjunkan di sekitar zona. Cari loot (tidak ada penanda cahaya, jadi perhatikan benda yang melayang dan berputar di tanah) dan skill orb (berpilar cahaya), lalu bertarung.
 6. Badai ungu menyusut dalam 5 fase. Berada di luar zona mengurangi darah setiap detik.
 7. Pemain yang tumbang melihat dialog berisi penyebab kematian dan peringkat. Tombol **Spectate** menutup dialog, lalu pemain menonton pemain lain yang masih hidup (A/D untuk ganti). Setelah ronde selesai, muncul hasil ronde dan papan peringkat global, lalu ronde baru dimulai.
 
@@ -127,12 +130,27 @@ Pemain yang masuk di tengah ronde menonton sampai ronde berikutnya. Ronde yang d
 | Peti Amunisi (kuning) | +300 amunisi (mulai dengan 400, maksimal 1500) |
 | Helm Baja (biru) | +50 armor; armor menyerap 70% damage |
 | Jeriken Nitro (oranye) | +60 bahan bakar jetpack |
-| Telur Bom | +2 telur. Q: lempar, meledak saat kena tanah/burung (radius 10 m) |
+| Telur Bom | +2 telur. G: lempar, meledak saat kena tanah/burung (radius 10 m) |
 | Perisai Gelembung | E: kebal 4,5 detik |
-| Cacing Sehat | R: +55 darah |
+| Cacing Sehat | R: +55 darah (24 di peta per ronde) |
 | Senjata (ungu) | Senjata baru + amunisinya |
 
 Burung yang tumbang menjatuhkan amunisi dan satu item acak.
+
+**Skill orb**
+
+Berbeda dengan loot biasa, skill muncul sebagai orb bercahaya yang mudah dicari: bola berwarna dengan ikon skill, cincin berputar, dan pilar cahaya setinggi 90 m yang tetap terlihat dari jauh. Di peta mini, orb tampil sebagai berlian berwarna. Setiap ronde dimulai dengan 2 orb per skill, lalu orb baru muncul acak tiap 10–18 detik (di dalam zona aman, maksimal 14 orb sekaligus). Skill bisa ditumpuk sampai 9 dan diambil berulang kali. Setiap skill punya cooldown sendiri, yaitu 15 detik.
+
+Di keyboard, **Tab** memilih skill berikutnya yang masih ada stoknya dan **Q** memakai skill yang dipilih, jadi tangan tidak perlu menjangkau angka. Skill yang dipilih terangkat di bar skill dengan label Q. Saat mengambil orb dan skill yang dipilih sedang kosong, pilihan otomatis pindah ke skill baru itu. Tombol 5–8 tetap bisa dipakai langsung.
+
+| Tombol | Skill | Efek |
+|---|---|---|
+| 5 | Invisible (ungu) | Menghilang 5 detik. Di layar sendiri burung agak transparan dan berkedip pelan; di layar musuh nyaris tak terlihat, tanpa senjata, jetpack, dan label nama |
+| 6 | Kabut Asap (putih) | Burung mengeluarkan asap putih tebal selama 6 detik dan asapnya bertahan sekitar 10 detik. Musuh yang terbang masuk ke asap melihat layar memutih, dan label nama burung di dalam asap disembunyikan |
+| 7 | Mata Elang (kuning) | Selama 5 detik semua musuh terlihat menembus tanah dan pohon sebagai siluet kamera thermal, dengan penanda di atas kepala dan titik di peta mini. Mata Elang juga menembus Invisible |
+| 8 | Berak (cokelat) | Lempar bom kotoran ke arah bidikan. Burung dalam radius 8 m dari titik jatuhnya mendapat cipratan di layar selama 10 detik. Perisai gelembung menahannya |
+
+Efek yang sedang aktif tampil sebagai chip kecil di bawah info zona.
 
 **Quick event**
 
@@ -184,10 +202,13 @@ Tambahan di Battle Royale:
 | Klik kiri / F | Tembak |
 | Klik kanan | Bidik teropong (Penusuk Langit) |
 | 1–4 / scroll | Ganti senjata |
-| Q / E / R | Telur bom / perisai gelembung / cacing sehat |
-| G | Ejek lawan (gelembung teks di atas kepala) |
+| G / E / R | Telur bom / perisai gelembung / cacing sehat |
+| Tab | Pilih skill orb berikutnya (yang masih ada stoknya) |
+| Q | Pakai skill orb yang dipilih |
+| 5 / 6 / 7 / 8 | Pakai langsung: Invisible / Kabut Asap / Mata Elang / Berak |
+| B | Ejek lawan (gelembung teks di atas kepala) |
 | T | Chat (Enter kirim, Esc batal) |
-| Tab | Papan skor |
+| L (tahan) | Papan skor |
 | Enter | Host: mulai ronde sekarang |
 
 ## Struktur
@@ -221,7 +242,9 @@ src/
   particles.js      partikel (percikan, daun, kunang-kunang)
   battle.js         klien battle royale: lobi, sinkronisasi, tembak, skill, loot, zona, HUD, penonton
   arsenal.js        senjata, jetpack berapi, tracer, ledakan, loot instanced
-  remote.js         burung pemain lain (interpolasi, warna, papan nama + darah)
+  remote.js         burung pemain lain (interpolasi, warna, papan nama + darah, efek Invisible)
+  powers.js         skill orb: orb + pilar cahaya, asap, bom kotoran, siluet thermal, slot skill + cooldown
+  icons.js          ikon SVG untuk tombol sentuh, slot skill, dan badge orb
   weather.js        visual event: hujan, peringatan dan sambaran petir, gelombang tsunami
   chat.js           log + input chat di dalam pertandingan
   touch.js          kontrol layar sentuh: joystick, geser untuk membidik, tombol di layar, giro
@@ -230,7 +253,7 @@ src/
   shared/rules.js   aturan bersama klien & server (senjata, loot, zona, skill)
 server/
   index.js          HTTP statis + WebSocket /ws, daftar server (lobi)
-  room.js           satu pertandingan: fase ronde, hitscan, damage, loot, zona, telur, quick event, chat
+  room.js           satu pertandingan: fase ronde, hitscan, damage, loot, skill orb, zona, telur, quick event, chat
   leaderboard.js    papan peringkat (JSON di DATA_DIR)
 Dockerfile, docker-compose.yml   target `server` (Node) dan `web` (nginx)
 nginx/default.conf  nginx: file statis di 5173, proxy /ws ke server game

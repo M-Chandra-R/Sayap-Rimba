@@ -1,5 +1,5 @@
 import {
-  WEAPONS, WEAPON_IDS, MAX, START, ARMOR_ABSORB, SKILLS, LOOT, PICKUP_RADIUS, ZONE, PHASE_TIME, WORLD_LIMIT,
+  WEAPONS, WEAPON_IDS, MAX, START, ARMOR_ABSORB, SKILLS, POWERS, POWER_IDS, POWER_SPAWN, LOOT, PICKUP_RADIUS, ZONE, PHASE_TIME, WORLD_LIMIT,
   HIT_RADIUS, MIN_PLAYERS_AUTO, MAX_PLAYERS, KILL_VERBS, TAUNTS, PLAYER_COLORS, FLAG, EVENTS, EVENT_KINDS, CHAT, tsunamiFront, clampNum,
 } from '../src/shared/rules.js';
 
@@ -34,6 +34,8 @@ export class Room {
     this.forced = false;
     this.pickups = new Map();
     this.eggs = [];
+    this.poops = [];
+    this.nextPower = 0;
     this.zone = null;
     this.nextId = 1;
     this.zoneTick = 0;
@@ -71,7 +73,6 @@ export class Room {
     c.wIdx = 0;
     c.kills = c.deaths = c.damage = 0;
     c.lastFire = {};
-    c.lastSkill = {};
     this.resetLoadout(c);
     // mid-round joiners watch until the next round
     c.alive = this.phase === 'waiting' || this.phase === 'countdown';
@@ -112,8 +113,11 @@ export class Room {
     c.egg = START.egg;
     c.shield = START.shield;
     c.heal = START.heal;
+    for (const s of POWER_IDS) c[s] = START[s];
     c.weapons = new Set(START.weapons);
     c.shieldUntil = 0;
+    c.invisUntil = 0;
+    c.lastSkill = {};
   }
 
   // ---------------------------------------------------------------- messaging
@@ -123,7 +127,8 @@ export class Room {
   }
 
   sendInv(c) {
-    c.send({ t: 'inv', hp: Math.ceil(c.hp), armor: Math.ceil(c.armor), ammo: c.ammo, weapons: [...c.weapons], egg: c.egg, shield: c.shield, heal: c.heal });
+    c.send({ t: 'inv', hp: Math.ceil(c.hp), armor: Math.ceil(c.armor), ammo: c.ammo, weapons: [...c.weapons], egg: c.egg, shield: c.shield, heal: c.heal,
+      ...Object.fromEntries(POWER_IDS.map((s) => [s, c[s]])) });
   }
 
   phaseLeft() {
@@ -173,7 +178,7 @@ export class Room {
     c.yaw = finite(m.y) ? m.y : 0;
     c.pitch = finite(m.pi) ? m.pi : 0;
     c.roll = finite(m.r) ? m.r : 0;
-    c.flags = (m.f | 0) & ~FLAG.alive & ~FLAG.shield;
+    c.flags = (m.f | 0) & ~(FLAG.alive | FLAG.shield | FLAG.invis);
   }
 
   // Hitscan: the shooter sends the camera ray(s); the server finds who (or what terrain) they hit
@@ -252,6 +257,7 @@ export class Room {
   }
 
   onSkill(c, m) {
+    if (POWERS[m.s]) return this.onPower(c, m);
     const sk = SKILLS[m.s];
     if (!sk || !c.alive || c[m.s] < 1) return;
     const t = now();
@@ -277,6 +283,28 @@ export class Room {
       c.hp = Math.min(MAX.hp, c.hp + sk.amount);
       this.broadcast({ t: 'healed', id: c.id });
     }
+    this.sendInv(c);
+  }
+
+  // power skills: the server checks stock and cooldown, clients draw the effects
+  onPower(c, m) {
+    const sk = POWERS[m.s];
+    if (!c.alive || !(c[m.s] >= 1)) return;
+    const t = now();
+    if (t - (c.lastSkill[m.s] ?? -Infinity) < sk.cooldown * 1000) return;
+    if (m.s === 'poop') {
+      const o = vec(m.o);
+      const v = vec(m.v);
+      if (!o || !v || dist(o, c.p) > 20 || Math.hypot(v.x, v.y, v.z) > 120) return;
+      const poop = { id: this.nextId++, by: c.id, p: o, v, age: 0 };
+      this.poops.push(poop);
+      this.broadcast({ t: 'poop', id: poop.id, by: c.id, o: [o.x, o.y, o.z], v: [v.x, v.y, v.z] });
+    } else {
+      if (m.s === 'invis') c.invisUntil = t + sk.dur * 1000;
+      this.broadcast({ t: 'power', id: c.id, s: m.s, dur: sk.dur });
+    }
+    c.lastSkill[m.s] = t;
+    c[m.s] -= 1;
     this.sendInv(c);
   }
 
@@ -317,6 +345,7 @@ export class Room {
   kill(victim, killer, cause) {
     victim.alive = false;
     victim.hp = 0;
+    victim.invisUntil = 0;
     victim.deaths += 1;
     if (killer && killer !== victim) killer.kills += 1;
     const self = !killer || killer === victim;
@@ -352,10 +381,37 @@ export class Room {
     return pk;
   }
 
+  // power orbs float a little higher than loot so their beam clears the trees
+  powerSpot(cx = 0, cz = 0, r = WORLD_LIMIT * 1.4) {
+    const a = rand(0, Math.PI * 2);
+    const d = Math.sqrt(Math.random()) * r;
+    const x = clampNum(cx + Math.cos(a) * d, -WORLD_LIMIT, WORLD_LIMIT);
+    const z = clampNum(cz + Math.sin(a) * d, -WORLD_LIMIT, WORLD_LIMIT);
+    return [x, this.groundAt(x, z) + rand(3, 14), z];
+  }
+
+  // a new power orb every few seconds, inside the safe circle once there is one
+  updatePowerSpawn() {
+    const t = now();
+    if (t < this.nextPower) return;
+    this.nextPower = t + rand(...POWER_SPAWN.every) * 1000;
+    let n = 0;
+    for (const pk of this.pickups.values()) if (LOOT[pk.type].power) n++;
+    if (n >= POWER_SPAWN.max) return;
+    const z = this.zone;
+    const pk = this.addPickup(pick(POWER_IDS), ...(z ? this.powerSpot(z.cx, z.cz, z.r * 0.9) : this.powerSpot()));
+    this.broadcast({ t: 'loot', add: [pk] });
+  }
+
   spawnLoot() {
     this.pickups.clear();
+    this.nextPower = now() + rand(...POWER_SPAWN.every) * 1000;
     for (const [type, def] of Object.entries(LOOT)) {
       for (let i = 0; i < def.count; i++) {
+        if (def.power) {
+          this.addPickup(type, ...this.powerSpot());
+          continue;
+        }
         const x = rand(-WORLD_LIMIT, WORLD_LIMIT);
         const z = rand(-WORLD_LIMIT, WORLD_LIMIT);
         const g = this.groundAt(x, z);
@@ -393,6 +449,7 @@ export class Room {
     this.zone = this.makeZone();
     this.spawnLoot();
     this.eggs = [];
+    this.poops = [];
     this.event = null;
     this.bolts = [];
     this.scheduleEvent(true);
@@ -596,7 +653,7 @@ export class Room {
 
   dropLoot(ev) {
     const def = EVENTS.lootrain;
-    const types = Object.keys(LOOT);
+    const types = Object.keys(LOOT).filter((k) => !LOOT[k].power);
     const added = [];
     for (let i = 0; i < def.count; i++) {
       const a = rand(0, Math.PI * 2);
@@ -632,6 +689,7 @@ export class Room {
 
   backToWaiting() {
     this.eggs = [];
+    this.poops = [];
     this.spawnLoot();
     for (const p of this.players.values()) {
       p.alive = true;
@@ -649,6 +707,7 @@ export class Room {
     const t = now();
     switch (this.phase) {
       case 'waiting':
+        if (this.players.size) this.updatePowerSpawn();
         if (this.players.size >= MIN_PLAYERS_AUTO) this.setPhase('countdown', PHASE_TIME.countdown);
         break;
       case 'countdown':
@@ -658,6 +717,7 @@ export class Room {
       case 'playing':
         this.updateZone(dt);
         if (this.phase === 'playing') this.updateEvent();
+        if (this.phase === 'playing') this.updatePowerSpawn();
         break;
       case 'ended':
         if (t >= this.phaseEnds) this.backToWaiting();
@@ -665,6 +725,7 @@ export class Room {
       default:
     }
     this.updateEggs(dt);
+    this.updatePoops(dt);
     if (this.players.size) this.snapshot();
   }
 
@@ -702,6 +763,44 @@ export class Room {
     this.eggs = keep;
   }
 
+  // a poop bomb splats every bird near where it lands, except the one who dropped it
+  updatePoops(dt) {
+    const sk = POWERS.poop;
+    const t = now();
+    const keep = [];
+    for (const e of this.poops) {
+      let boom = false;
+      for (let s = 0; s < 3 && !boom; s++) {
+        const h = dt / 3;
+        e.v.y -= sk.gravity * h;
+        e.p.x += e.v.x * h;
+        e.p.y += e.v.y * h;
+        e.p.z += e.v.z * h;
+        e.age += h;
+        if (e.p.y < this.groundAt(e.p.x, e.p.z) + 0.3 || e.age > sk.fuse) boom = true;
+        for (const p of this.players.values()) {
+          if (p.alive && p.id !== e.by && dist(p.p, e.p) < HIT_RADIUS + 2) boom = true;
+        }
+      }
+      if (!boom) {
+        keep.push(e);
+        continue;
+      }
+      const hit = [];
+      for (const p of this.players.values()) {
+        if (!p.alive || p.id === e.by || dist(p.p, e.p) > sk.radius) continue;
+        if (p.shieldUntil > t) {
+          this.broadcast({ t: 'blocked', id: p.id });
+          continue;
+        }
+        hit.push(p.id);
+        p.send({ t: 'splat', by: e.by, dur: sk.dur });
+      }
+      this.broadcast({ t: 'plop', id: e.id, p: [r2(e.p.x), r2(e.p.y), r2(e.p.z)], by: e.by, hit });
+    }
+    this.poops = keep;
+  }
+
   snapshot() {
     const ps = [];
     const t = now();
@@ -709,6 +808,7 @@ export class Room {
       let f = p.flags;
       if (p.alive) f |= FLAG.alive;
       if (p.shieldUntil > t) f |= FLAG.shield;
+      if (p.invisUntil > t) f |= FLAG.invis;
       ps.push([p.id, r2(p.p.x), r2(p.p.y), r2(p.p.z), r2(p.yaw), r2(p.pitch), r2(p.roll), f, Math.ceil(p.hp), Math.ceil(p.armor), p.wIdx, p.kills]);
       p.flags &= ~FLAG.firing;
     }

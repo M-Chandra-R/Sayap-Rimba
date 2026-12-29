@@ -6,8 +6,9 @@ import { ParticlePool } from './particles.js';
 import { Weather } from './weather.js';
 import { Chat } from './chat.js';
 import { foliageUniforms } from './foliage.js';
+import { PowerFx, SkillBar, Fader } from './powers.js';
 import {
-  WEAPONS, WEAPON_IDS, SKILLS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, EVENTS, EVENT_KINDS, tsunamiFront,
+  WEAPONS, WEAPON_IDS, SKILLS, POWERS, POWER_IDS, LOOT, MAX, BIRD_SCALE, HIT_RADIUS, PICKUP_RADIUS, FLAG, TICK_HZ, ZONE, EVENTS, EVENT_KINDS, tsunamiFront,
 } from './shared/rules.js';
 
 const $ = (id) => document.getElementById(id);
@@ -83,6 +84,19 @@ export class Battle {
     this.bubble = this.arsenal.shieldBubble();
     this.bubble.scale.setScalar(BIRD_SCALE * 1.1);
     this.scene.add(this.bubble);
+    // own copies of the local bird's materials, so going invisible never touches the other birds
+    const own = new Map();
+    for (const root of [this.bird.model, this.view]) {
+      root.traverse((o) => {
+        if (!o.isMesh || o.material.isShaderMaterial) return;
+        if (!own.has(o.material)) own.set(o.material, o.material.clone());
+        o.material = own.get(o.material);
+      });
+    }
+    this.bird.bodyMats = this.bird.bodyMats.map((m) => own.get(m) ?? m);
+    this.selfFader = new Fader([this.bird.model, this.view]);
+    this.powers = new PowerFx(this);
+    this.skillBar = new SkillBar();
     this.bodyMat = null;
     this.bird.model.traverse((o) => {
       if (o.isMesh && o.material.name === 'bird_body') this.bodyMat = o.material;
@@ -117,7 +131,8 @@ export class Battle {
   }
 
   resetMatch() {
-    this.inv = { hp: 100, armor: 0, ammo: 0, weapons: ['blaster'], egg: 0, shield: 0, heal: 0 };
+    this.inv = { hp: 100, armor: 0, ammo: 0, weapons: ['blaster'], egg: 0, shield: 0, heal: 0, ...Object.fromEntries(POWER_IDS.map((s) => [s, 0])) };
+    this.powers.reset();
     this.weapon = 'blaster';
     this.alive = true;
     this.phase = 'waiting';
@@ -136,6 +151,7 @@ export class Battle {
     this.hurtFlash = 0;
     this.hitT = 0;
     this.cooldowns = {};
+    this.selPower = POWER_IDS[0]; // power fired by Q, cycled with Tab
     this.shieldT = 0;
     this.event = null;
     this.eventEnds = 0;
@@ -150,7 +166,7 @@ export class Battle {
     this.dom = {
       hud: $('br-hud'), feed: $('br-feed'), room: $('br-room'), phase: $('br-phase'), alive: $('br-alive'),
       zone: $('br-zone'), hp: $('br-hp-fill'), hpText: $('br-hp-text'), armor: $('br-armor-fill'), armorText: $('br-armor-text'),
-      fuel: $('br-fuel-fill'), wname: $('br-wname'), ammo: $('br-ammo'), slots: $('br-slots'), skills: $('br-skills'),
+      fuel: $('br-fuel-fill'), wname: $('br-wname'), ammo: $('br-ammo'), slots: $('br-slots'),
       center: $('br-center'), hit: $('hitmarker'), hurt: $('br-hurt'), storm: $('br-storm'), death: $('br-death'),
       score: $('scoreboard'), end: $('br-end'), cross: $('crosshair'), kills: $('br-kills'), event: $('br-event'),
       spec: $('br-spectate'),
@@ -298,6 +314,10 @@ export class Battle {
       m.add.forEach((p) => this.lootField.add(p));
       if (m.rain) this.lootRain(m.add);
     });
+    net.on('power', (m) => this.powers.onPower(m));
+    net.on('poop', (m) => this.powers.onPoop(m));
+    net.on('plop', (m) => this.powers.onPlop(m));
+    net.on('splat', (m) => this.powers.onSplat(m));
     net.on('chat', (m) => this.onChat(m));
     net.on('event', (m) => this.onEvent(m.ev));
     net.on('bolt', (m) => this.onBolt(m));
@@ -349,7 +369,7 @@ export class Battle {
     this.dom.room.textContent = m.room.name;
     if (!this.alive) this.startSpectating(null, 'Kamu menonton pemain lain sampai ronde berikutnya dimulai.', 'Ronde sedang berjalan');
     this.hud.toast(`Masuk ke ${m.room.name}`, 2);
-    const chatHow = document.body.classList.contains('touch') ? 'Ketuk Chat' : 'Tekan T';
+    const chatHow = document.body.classList.contains('touch') ? 'Ketuk ikon balon chat' : 'Tekan T';
     this.chat.system(`Selamat datang di ${m.room.name}. ${chatHow} untuk chat.`);
     this.roomEvents = m.events ?? EVENT_KINDS;
     this.chat.system(this.roomEvents.length ? `Quick event aktif: ${eventNames(this.roomEvents)}.` : 'Quick event dimatikan di server ini.');
@@ -369,6 +389,8 @@ export class Battle {
     this.eggs.clear();
     this.lootField.clear();
     this.lootField.update(0, this.camera.position, false);
+    this.powers.reset();
+    this.selfFader.set(1);
     this.zoneWall.visible = false;
     this.bubble.visible = false;
     this.dom.death.classList.add('hidden');
@@ -498,7 +520,14 @@ export class Battle {
     if (m.by !== this.me || !it) return;
     const def = LOOT[it.type];
     this.audio.pickup();
-    const gain = Object.entries(def.give).map(([k, v]) => `+${v} ${{ ammo: 'amunisi', armor: 'armor', fuel: 'nitro', egg: 'telur bom', shield: 'perisai', heal: 'cacing' }[k]}`).join(', ');
+    if (def.power) {
+      // nothing usable selected yet: jump to the new one so Q just works
+      if (this.inv[this.selPower] < 1) this.selPower = it.type;
+      const how = document.body.classList.contains('touch') ? 'ketuk ikonnya' : this.selPower === it.type ? 'tekan Q' : 'Tab pilih, Q pakai';
+      this.hud.toast(`Skill ${def.name} +1 (punya ${this.inv[it.type] + 1}) · ${how}`, 2);
+      return;
+    }
+    const gain =Object.entries(def.give).map(([k, v]) => `+${v} ${{ ammo: 'amunisi', armor: 'armor', fuel: 'nitro', egg: 'telur bom', shield: 'perisai', heal: 'cacing' }[k]}`).join(', ');
     this.hud.toast(def.weapon ? `Senjata baru: ${def.name}! (${gain})` : `${def.name} · ${gain}`, 1.8);
   }
 
@@ -554,6 +583,7 @@ export class Battle {
     this.alive = false;
     this.bird.model.visible = false;
     this.bird.zoom = false;
+    this.powers.onDeath();
     const by = m.k ? `${m.kn} ${m.verb} kamu!` : `Kamu ${m.verb}.`;
     this.startSpectating(m.k || null, `${by} Peringkat #${m.alive + 1}`);
   }
@@ -972,6 +1002,8 @@ export class Battle {
     this.bubble.position.copy(b.pos);
 
     this.updateEggs(dt);
+    this.powers.update(dt);
+    this.selfFader.set(this.alive ? this.powers.selfAlpha() : 1);
     this.lootField.update(dt, this.camera.position);
     if (this.alive && !paused) this.autoPickup(now);
     this.updateZone(dt);
@@ -1018,9 +1050,48 @@ export class Battle {
         this.cooldowns.heal = now + SKILLS.heal.cooldown * 1000;
       }
     }
-    if (input.hit('KeyG')) this.net.send({ t: 'taunt' });
+    if (input.hit('Tab')) this.cyclePower();
+    if (input.hit('KeyQ')) this.usePower(this.selPower, now);
+    for (const s of POWER_IDS) if (input.hit(POWERS[s].key)) {
+      this.selPower = s;
+      this.usePower(s, now);
+    }
+    if (input.hit('KeyB')) this.net.send({ t: 'taunt' });
     if (input.hit('Enter') && this.hostId === this.me && (this.phase === 'waiting' || this.phase === 'countdown')) this.net.send({ t: 'start' });
     this.tryFire(dt, input, now);
+  }
+
+  // next power in stock (or just the next one when nothing is in stock)
+  cyclePower() {
+    const i = POWER_IDS.indexOf(this.selPower);
+    const order = POWER_IDS.map((_, k) => POWER_IDS[(i + 1 + k) % POWER_IDS.length]);
+    this.selPower = order.find((s) => this.inv[s] > 0) ?? order[0];
+    const n = this.inv[this.selPower];
+    this.hud.toast(`Skill: ${POWERS[this.selPower].name} (${n ? `×${n}` : 'kosong'}) · Q pakai`, 1.1);
+  }
+
+  usePower(s, now) {
+    const def = POWERS[s];
+    if (this.inv[s] < 1) {
+      this.hud.toast(`Belum punya ${def.name}. Cari orb bercahaya di peta`, 1.6);
+      return;
+    }
+    const wait = ((this.cooldowns[s] ?? 0) - now) / 1000;
+    if (wait > 0) {
+      this.hud.toast(`${def.name} belum siap (${Math.ceil(wait)} dtk)`, 1.2);
+      return;
+    }
+    const msg = { t: 'skill', s };
+    if (s === 'poop') {
+      // lobbed along the aim like the egg, a little slower and loopier
+      const b = this.bird;
+      const dir = this.camera.getWorldDirection(new THREE.Vector3());
+      msg.o = b.pos.clone().addScaledVector(dir, 2.5 * b.k).toArray();
+      msg.v = dir.multiplyScalar(def.speed).addScaledVector(b.vel, 0.6).add(new THREE.Vector3(0, 4, 0)).toArray();
+      this.powers.sfx('poop');
+    }
+    this.net.send(msg);
+    this.cooldowns[s] = now + def.cooldown * 1000;
   }
 
   tryFire(dt, input, now) {
@@ -1183,8 +1254,10 @@ export class Battle {
     d.kills.textContent = this.myKills;
     const slots = WEAPON_IDS.map((w) => `<span class="${w === this.weapon ? 'on' : ''} ${inv.weapons.includes(w) ? '' : 'off'}"><kbd>${WEAPONS[w].slot}</kbd>${WEAPONS[w].name}</span>`).join('');
     if (slots !== this.lastSlots) d.slots.innerHTML = this.lastSlots = slots;
-    const skills = `<span><kbd>Q</kbd>Telur ×${inv.egg}</span><span><kbd>E</kbd>Perisai ×${inv.shield}</span><span><kbd>R</kbd>Cacing ×${inv.heal}</span>`;
-    if (skills !== this.lastSkills) d.skills.innerHTML = this.lastSkills = skills;
+    const now = performance.now();
+    // selected power ran out: move Q to one that still has stock
+    if (inv[this.selPower] < 1) this.selPower = POWER_IDS.find((s) => inv[s] > 0) ?? this.selPower;
+    this.skillBar.update(inv, this.selPower, (s) => ((this.cooldowns[s] ?? 0) - now) / 1000, (s) => this.powers.active(s));
 
     d.alive.textContent = this.phase === 'playing' ? `${this.aliveCount} burung tersisa` : `${this.remotes.size + 1} burung di server`;
     let ph = PHASE_LABEL[this.phase] ?? this.phase;
@@ -1235,8 +1308,8 @@ export class Battle {
       return true;
     });
 
-    // scoreboard on Tab
-    const showScore = !paused && input.down('Tab') && d.end.classList.contains('hidden');
+    // scoreboard while L is held (Tab cycles skills)
+    const showScore = !paused && input.down('KeyL') && d.end.classList.contains('hidden');
     d.score.classList.toggle('hidden', !showScore);
     if (showScore) {
       const rows = [{ name: this.myName, kills: this.myKills, alive: this.alive, me: true },
@@ -1313,6 +1386,7 @@ export class Battle {
       g.arc(x, y, Math.max(3, EVENTS.tempest.boltRadius * ppm), 0, Math.PI * 2);
       g.fill();
     }
+    this.powers.drawMap(g, toMap);
     for (const r of this.remotes.values()) {
       if (!r.alive || !(r.flags & FLAG.firing)) continue;
       const [x, y] = toMap(r.pos);

@@ -15,16 +15,27 @@ export const WEAPONS = {
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 
-export const MAX = { hp: 100, armor: 100, ammo: 1500, fuel: 100, egg: 6, shield: 3, heal: 3 };
-export const START = { hp: 100, armor: 0, ammo: 400, fuel: 100, egg: 1, shield: 0, heal: 0, weapons: ['blaster'] };
+export const MAX = { hp: 100, armor: 100, ammo: 1500, fuel: 100, egg: 6, shield: 3, heal: 3, invis: 9, smoke: 9, hawk: 9, poop: 9 };
+export const START = { hp: 100, armor: 0, ammo: 400, fuel: 100, egg: 1, shield: 0, heal: 0, invis: 0, smoke: 0, hawk: 0, poop: 0, weapons: ['blaster'] };
 export const ARMOR_ABSORB = 0.7; // share of damage soaked up by armor while it lasts
 
 // Skills on Q / E / R
 export const SKILLS = {
-  egg: { key: 'KeyQ', name: 'Telur Bom', cooldown: 1.0, speed: 34, gravity: 22, fuse: 3.5, radius: 10, dmg: 75 },
+  egg: { key: 'KeyG', name: 'Telur Bom', cooldown: 1.0, speed: 34, gravity: 22, fuse: 3.5, radius: 10, dmg: 75 },
   shield: { key: 'KeyE', name: 'Perisai Gelembung', cooldown: 1.0, duration: 4.5 },
   heal: { key: 'KeyR', name: 'Cacing Sehat', cooldown: 1.0, amount: 55 },
 };
+
+// Power skills on 5–8: picked up from glowing orbs, they stack, each has its own 15 s cooldown
+export const POWERS = {
+  invis: { key: 'Digit5', name: 'Invisible', color: 0xb06bff, cooldown: 15, dur: 5 },
+  smoke: { key: 'Digit6', name: 'Kabut Asap', color: 0xe8eef2, cooldown: 15, dur: 6, cloud: 11, life: 10 },
+  hawk: { key: 'Digit7', name: 'Mata Elang', color: 0xffb020, cooldown: 15, dur: 5 },
+  poop: { key: 'Digit8', name: 'Berak', color: 0x9a6a3a, cooldown: 15, dur: 10, speed: 36, gravity: 20, fuse: 3, radius: 8 },
+};
+export const POWER_IDS = Object.keys(POWERS);
+// orbs keep popping up during a round, up to `max` on the map at once
+export const POWER_SPAWN = { every: [10, 18], max: 14 };
 
 // Loot: what each pickup gives, and how many of each are scattered per round
 export const LOOT = {
@@ -33,10 +44,15 @@ export const LOOT = {
   fuel: { name: 'Jeriken Nitro', give: { fuel: 60 }, count: 26 },
   egg: { name: 'Telur Bom', give: { egg: 2 }, count: 20 },
   shield: { name: 'Perisai Gelembung', give: { shield: 1 }, count: 10 },
-  heal: { name: 'Cacing Sehat', give: { heal: 1 }, count: 16 },
+  heal: { name: 'Cacing Sehat', give: { heal: 1 }, count: 24 },
   shotgun: { name: 'Sapu Jagat', weapon: 'shotgun', give: { ammo: 60 }, count: 10 },
   sniper: { name: 'Penusuk Langit', weapon: 'sniper', give: { ammo: 40 }, count: 7 },
   minigun: { name: 'Gergaji Hujan', weapon: 'minigun', give: { ammo: 250 }, count: 7 },
+  // power orbs: drawn with a light beam and icon instead of a crate
+  invis: { name: 'Invisible', power: true, give: { invis: 1 }, count: 2 },
+  smoke: { name: 'Kabut Asap', power: true, give: { smoke: 1 }, count: 2 },
+  hawk: { name: 'Mata Elang', power: true, give: { hawk: 1 }, count: 2 },
+  poop: { name: 'Berak', power: true, give: { poop: 1 }, count: 2 },
 };
 export const PICKUP_RADIUS = 4.2;
 
@@ -92,6 +108,6 @@ export const PLAYER_COLORS = [0xd8231a, 0x1f7ae0, 0x2eaf3c, 0xf2b705, 0x9b3fd1, 
   0x6d4c41, 0x7cb342, 0x3949ab, 0xc0ca33, 0x00897b, 0xf4511e, 0x8e24aa, 0x546e7a];
 
 // flags packed into one number in snapshots
-export const FLAG = { alive: 1, boost: 2, ground: 4, shield: 8, flap: 16, firing: 32 };
+export const FLAG = { alive: 1, boost: 2, ground: 4, shield: 8, flap: 16, firing: 32, invis: 64 };
 
 export const clampNum = (v, a, b) => Math.min(b, Math.max(a, v));

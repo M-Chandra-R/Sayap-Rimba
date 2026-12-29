@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BIRD_SCALE, FLAG, WEAPON_IDS } from './shared/rules.js';
+import { Fader, thermalize, hawkMarker } from './powers.js';
 
 // gun clutched at the bird's right side, in bird-local units (before BIRD_SCALE); the side shows from the shoulder camera
 export const GUN_MOUNT = new THREE.Vector3(0.15, -0.1, -0.08);
@@ -132,6 +133,9 @@ export class RemoteBird {
     this.bubble = arsenal.shieldBubble();
     this.bubble.scale.setScalar(BIRD_SCALE * 1.1);
     this.root.add(this.bubble);
+    this.fader = new Fader([this.model]);
+    this.ghost = 1; // 1 = solid, near 0 = invisible
+    this.thermal = null; // heat copies for Mata Elang, made on first use
     scene.add(this.root);
     this.scene = scene;
     this.buf = [];
@@ -175,6 +179,20 @@ export class RemoteBird {
     this.buf.push({ t: ts, x: a[1], y: a[2], z: a[3], yaw: a[4], pitch: a[5], roll: a[6], f: a[7], hp: a[8], armor: a[9], w: a[10] });
     if (this.buf.length > 30) this.buf.shift();
     this.kills = a[11];
+  }
+
+  // Mata Elang on the local player: glow through walls with a marker overhead
+  setThermal(on) {
+    if (!on && !this.thermal) return;
+    if (!this.thermal) {
+      this.thermal = thermalize(this.model);
+      this.marker = hawkMarker();
+      this.marker.position.y = BIRD_SCALE * 1.75;
+      this.root.add(this.marker);
+    }
+    if (this.marker.visible === on) return;
+    for (const m of this.thermal) m.visible = on;
+    this.marker.visible = on;
   }
 
   taunt(text) {
@@ -224,6 +242,13 @@ export class RemoteBird {
     poseWings(this.wings, this.flapPhase, this.flap, this.fold);
     this.arsenal.setJet(this.jet, boost ? 1 : 0, dt);
     this.bubble.visible = !!(f & FLAG.shield);
+    // invisible: a faint shimmer, no gun, jet or name tag
+    this.ghost += ((f & FLAG.invis ? 0.06 : 1) - this.ghost) * Math.min(1, dt * 5);
+    this.fader.set(this.ghost > 0.98 ? 1 : this.ghost);
+    const seen = this.ghost > 0.5;
+    this.jet.visible = seen;
+    this.gun.visible = seen;
+    this.tag.sprite.visible = seen;
     const firing = !!(f & FLAG.firing);
     this.spin += ((firing ? 30 : 0) - this.spin) * Math.min(1, dt * 3);
     this.arsenal.updateGun(this.gun, dt, this.spin);

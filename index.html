@@ -86,6 +86,7 @@
           <span class="keys"><kbd>Bidik</kbd></span><span>Teropong Penusuk Langit (ketuk untuk nyala/mati)</span>
           <span class="keys"><kbd>Senjata</kbd></span><span>Ketuk nama senjata di HUD untuk ganti</span>
           <span class="keys"><kbd>Telur</kbd><kbd>Perisai</kbd></span><span>Telur bom, perisai gelembung, dan cacing (angka = sisa)</span>
+          <span class="keys"><kbd>Skill</kbd></span><span>Empat tombol warna di kanan: Invisible, Kabut Asap, Mata Elang, Berak. Ambil dari orb bercahaya di peta, cooldown 15 detik</span>
           <span class="keys"><kbd>Atas</kbd></span><span>Jeda, chat, papan skor, kamera, peta, layar penuh</span>
           <span class="keys"><kbd>Jeda</kbd></span><span>Kontrol: sensitivitas, giro, serta posisi dan ukuran tombol</span>
         </div>
@@ -116,12 +117,15 @@
           <span class="keys"><kbd>Klik kiri</kbd><kbd>F</kbd></span><span>Tembak</span>
           <span class="keys"><kbd>Klik kanan</kbd></span><span>Bidik teropong (Penusuk Langit)</span>
           <span class="keys"><kbd>1</kbd>–<kbd>4</kbd> <kbd>Scroll</kbd></span><span>Ganti senjata</span>
-          <span class="keys"><kbd>Q</kbd></span><span>Lempar telur bom</span>
+          <span class="keys"><kbd>G</kbd></span><span>Lempar telur bom</span>
           <span class="keys"><kbd>E</kbd></span><span>Perisai gelembung</span>
           <span class="keys"><kbd>R</kbd></span><span>Makan cacing sehat (isi darah)</span>
-          <span class="keys"><kbd>G</kbd></span><span>Ejek lawan (KWAAK!)</span>
+          <span class="keys"><kbd>Tab</kbd></span><span>Pilih skill orb berikutnya (Invisible, Kabut Asap, Mata Elang, Berak)</span>
+          <span class="keys"><kbd>Q</kbd></span><span>Pakai skill orb yang dipilih (bisa ditumpuk, cooldown 15 detik)</span>
+          <span class="keys"><kbd>5</kbd>–<kbd>8</kbd></span><span>Pakai skill orb langsung</span>
+          <span class="keys"><kbd>B</kbd></span><span>Ejek lawan (KWAAK!)</span>
           <span class="keys"><kbd>T</kbd></span><span>Chat (Enter kirim, Esc batal)</span>
-          <span class="keys"><kbd>Tab</kbd></span><span>Papan skor</span>
+          <span class="keys"><kbd>L</kbd></span><span>Papan skor (tahan)</span>
           <span class="keys"><kbd>Enter</kbd></span><span>Host: mulai ronde sekarang</span>
         </div>
       </details>
@@ -230,7 +234,7 @@
     <div id="hint">Tekan <kbd>H</kbd> untuk bantuan · <kbd>Esc</kbd> jeda</div>
     <div id="help" class="hidden">
       <b>W</b> kepak · <b>S</b> rem · <b>A/D</b> belok · <b>↑/↓</b> naik/turun · <b>Spasi</b> kepak naik · <b>Shift</b> nitro · <b>Z</b> menukik · <b>C</b> turun · <b>V</b> kamera · <b>M</b> peta · <b>P</b> foto
-      <span class="br-only"> · <b>Klik/F</b> tembak · <b>1–4</b> senjata · <b>Q</b> telur · <b>E</b> perisai · <b>R</b> cacing · <b>G</b> ejek · <b>T</b> chat · <b>Tab</b> skor</span>
+      <span class="br-only"> · <b>Klik/F</b> tembak · <b>1–4</b> senjata · <b>G</b> telur · <b>E</b> perisai · <b>R</b> cacing · <b>Tab</b> pilih skill · <b>Q</b> pakai skill · <b>B</b> ejek · <b>T</b> chat · <b>L</b> skor</span>
       <span class="solo-only"> · <b>T</b> waktu · <b>R</b> ulang</span>
     </div>
     <div id="vignette"></div>
@@ -296,30 +300,37 @@
   <div id="touch" class="touch-only">
     <div id="touch-pad"></div>
     <div id="touch-stick"><div id="touch-knob"></div></div>
+    <!-- [data-icon] buttons get an icon at startup (icons.js); the text stays as their label -->
     <div id="touch-top">
-      <button type="button" data-key="Escape">Jeda</button>
-      <button type="button" id="t-chat" class="br-only">Chat</button>
-      <button type="button" data-toggle="Tab" class="br-only">Skor</button>
-      <button type="button" data-key="KeyV">Kamera</button>
-      <button type="button" data-key="KeyM">Peta</button>
-      <button type="button" data-key="KeyT" class="solo-only">Waktu</button>
-      <button type="button" data-key="KeyR" class="solo-only">Ulang</button>
-      <button type="button" id="t-full" aria-label="Layar penuh" title="Layar penuh">⛶</button>
+      <button type="button" data-key="Escape" data-icon="pause">Jeda</button>
+      <button type="button" id="t-chat" class="br-only" data-icon="chat">Chat</button>
+      <button type="button" data-toggle="KeyL" class="br-only" data-icon="score">Skor</button>
+      <button type="button" data-key="KeyV" data-icon="camera">Kamera</button>
+      <button type="button" data-key="KeyM" data-icon="map">Peta</button>
+      <button type="button" data-key="KeyT" class="solo-only" data-icon="time">Waktu</button>
+      <button type="button" data-key="KeyR" class="solo-only" data-icon="restart">Ulang</button>
+      <button type="button" id="t-full" data-icon="full">Layar penuh</button>
     </div>
     <div id="touch-actions">
-      <button type="button" id="t-fire" class="t-btn br-only" data-key="KeyF" data-aim>Tembak</button>
-      <button type="button" id="t-aim" class="t-btn br-only" data-toggle="Mouse2">Bidik</button>
-      <button type="button" id="t-lift" class="t-btn" data-key="Space">Naik</button>
-      <button type="button" id="t-nitro" class="t-btn" data-key="ShiftLeft">Nitro</button>
-      <button type="button" id="t-dive" class="t-btn" data-key="KeyZ">Tukik</button>
+      <button type="button" id="t-fire" class="t-btn br-only" data-key="KeyF" data-aim data-icon="fire">Tembak</button>
+      <button type="button" id="t-aim" class="t-btn br-only" data-toggle="Mouse2" data-icon="aim">Bidik</button>
+      <button type="button" id="t-lift" class="t-btn" data-key="Space" data-icon="lift">Naik</button>
+      <button type="button" id="t-nitro" class="t-btn" data-key="ShiftLeft" data-icon="nitro">Nitro</button>
+      <button type="button" id="t-dive" class="t-btn" data-key="KeyZ" data-icon="dive">Tukik</button>
       <div id="touch-skills" class="br-only">
-        <button type="button" id="t-egg" class="t-btn" data-key="KeyQ" data-n="0">Telur</button>
-        <button type="button" id="t-shield" class="t-btn" data-key="KeyE" data-n="0">Perisai</button>
-        <button type="button" id="t-heal" class="t-btn" data-key="KeyR" data-n="0">Cacing</button>
+        <button type="button" id="t-egg" class="t-btn" data-key="KeyG" data-n="0" data-icon="egg">Telur</button>
+        <button type="button" id="t-shield" class="t-btn" data-key="KeyE" data-n="0" data-icon="shield">Perisai</button>
+        <button type="button" id="t-heal" class="t-btn" data-key="KeyR" data-n="0" data-icon="heal">Cacing</button>
+      </div>
+      <div id="touch-powers" class="br-only">
+        <button type="button" id="t-invis" class="t-btn t-power" data-key="Digit5" data-n="0" data-icon="invis">Invisible</button>
+        <button type="button" id="t-smoke" class="t-btn t-power" data-key="Digit6" data-n="0" data-icon="smoke">Kabut Asap</button>
+        <button type="button" id="t-hawk" class="t-btn t-power" data-key="Digit7" data-n="0" data-icon="hawk">Mata Elang</button>
+        <button type="button" id="t-poop" class="t-btn t-power" data-key="Digit8" data-n="0" data-icon="poop">Berak</button>
       </div>
       <div id="touch-speed" class="free-only">
-        <button type="button" class="t-btn" data-key="BracketLeft">Lambat</button>
-        <button type="button" class="t-btn" data-key="BracketRight">Cepat</button>
+        <button type="button" class="t-btn" data-key="BracketLeft" data-icon="slower">Lambat</button>
+        <button type="button" class="t-btn" data-key="BracketRight" data-icon="faster">Cepat</button>
       </div>
     </div>
   </div>
